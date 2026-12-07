@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from server.routers import (
     generation, publish, tools, brand, studio,
     campaigns, clipper, director, videofx,
-    explainer, social, style, timeline
+    explainer, social, style, timeline, intelligence
 )
 from server.core.scheduler import start_scheduler
 from server.core.queue import stop_job
@@ -48,8 +48,8 @@ async def lifespan(app):
 app = FastAPI(
     lifespan=lifespan,
     title="AI Content Studio Engine",
-    description="Scalable backend API for AI video generation",
-    version="2.0.0"
+    description="Scalable backend API for AI video generation & autonomous content intelligence",
+    version="3.0.0"
 )
 
 
@@ -125,6 +125,7 @@ app.include_router(social.router, prefix="/api/social", tags=["Social"])
 app.include_router(style.router, prefix="/api/styles", tags=["Style Engine"])
 app.include_router(style.router, prefix="/api/style", tags=["Style Engine"])
 app.include_router(timeline.router, prefix="/api/timeline", tags=["Timeline Editor"])
+app.include_router(intelligence.router, prefix="/api/intelligence", tags=["Intelligence Hub v3"])
 
 @app.post("/api/cancel/{job_id}")
 def cancel_job_alias(job_id: str):

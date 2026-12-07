@@ -1,0 +1,168 @@
+"""
+server/routers/intelligence.py
+
+v3.0 Intelligence Hub API:
+- Model Gateway & GPU Hardware Telemetry
+- Live Web-Grounded Trend Discovery & Fact Research
+- Packaging & AI Thumbnail Lab (A/B Titles + CTR Scoring)
+- 1-to-10 Omnichannel Content Repurposing
+- Closed-Loop Channel Performance Brain
+- MCP Plugin Tools Explorer & Executor
+"""
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+from typing import Any, Dict, List, Optional
+
+from server.core.model_gateway import gateway
+from server.core.media_accel import detect_best_h264_encoder
+from server.core.agent_system import (
+    TrendDiscoveryAgent,
+    ResearchAgent,
+    PackagingAgent,
+    LearningAgent,
+)
+from server.core.mcp_gateway import mcp_registry
+
+router = APIRouter()
+
+
+class TrendRequest(BaseModel):
+    niche: str = "AI & Technology"
+    region: str = "Global"
+    count: int = Field(default=4, ge=1, le=10)
+    live_grounding: bool = True
+
+
+class ResearchRequest(BaseModel):
+    topic: str
+    live_grounding: bool = True
+
+
+class PackagingRequest(BaseModel):
+    topic: str
+    script_summary: str = ""
+    niche: str = "General"
+    platform: str = "YouTube"
+
+
+class RepurposeRequest(BaseModel):
+    topic: str
+    script_text: str
+    brand_voice: str = "Sharp, insightful, zero fluff"
+
+
+class AnalyticsSnapshotRequest(BaseModel):
+    platform: str = "youtube"
+    video_id: str
+    title: str
+    views: int = 0
+    ctr: float = 0.0
+    avg_retention: float = 0.0
+    hook_hold_3s: float = 0.0
+    style: str = ""
+
+
+class MCPExecuteRequest(BaseModel):
+    tool_name: str
+    params: Dict[str, Any] = {}
+    user_approved: bool = False
+
+
+@router.get("/telemetry")
+def get_telemetry():
+    """Returns active model providers, task-level token/cost metrics, and hardware encoder status."""
+    summary = gateway.get_usage_summary()
+    summary["hardware_encoder"] = detect_best_h264_encoder()
+    summary["studio_version"] = "3.0.0"
+    return summary
+
+
+@router.post("/trends")
+def discover_grounded_trends(req: TrendRequest):
+    agent = TrendDiscoveryAgent()
+    opps = agent.discover_opportunities(
+        niche=req.niche,
+        region=req.region,
+        count=req.count,
+        live_grounding=req.live_grounding,
+    )
+    return {"opportunities": [o.model_dump() for o in opps]}
+
+
+@router.post("/research")
+def run_grounded_research(req: ResearchRequest):
+    if not req.topic.strip():
+        raise HTTPException(400, "Topic is required")
+    agent = ResearchAgent()
+    ledger = agent.research_topic(req.topic.strip(), live_grounding=req.live_grounding)
+    return ledger.model_dump()
+
+
+@router.post("/packaging")
+def generate_packaging_lab(req: PackagingRequest):
+    if not req.topic.strip():
+        raise HTTPException(400, "Topic is required")
+    agent = PackagingAgent()
+    bundle = agent.create_packaging_bundle(
+        topic=req.topic.strip(),
+        script_summary=req.script_summary,
+        niche=req.niche,
+        platform=req.platform,
+    )
+    return bundle.model_dump()
+
+
+@router.post("/repurpose")
+def repurpose_content(req: RepurposeRequest):
+    if not req.topic.strip() or not req.script_text.strip():
+        raise HTTPException(400, "Both topic and script_text are required")
+    agent = PackagingAgent()
+    pack = agent.repurpose_omnichannel(
+        topic=req.topic.strip(),
+        script_text=req.script_text,
+        brand_voice=req.brand_voice,
+    )
+    return pack.model_dump()
+
+
+@router.get("/brain")
+def get_channel_brain():
+    agent = LearningAgent()
+    analysis = agent.analyze_channel_performance()
+    analysis["injected_prompt_preview"] = agent.get_channel_context_prompt()
+    return analysis
+
+
+@router.post("/brain/snapshot")
+def record_channel_snapshot(req: AnalyticsSnapshotRequest):
+    agent = LearningAgent()
+    saved = agent.record_analytics_snapshot(
+        platform=req.platform,
+        video_id=req.video_id,
+        title=req.title,
+        metrics={
+            "views": req.views,
+            "ctr": req.ctr,
+            "avg_retention": req.avg_retention,
+            "hook_hold_3s": req.hook_hold_3s,
+            "style": req.style,
+        },
+    )
+    updated_brain = agent.analyze_channel_performance()
+    return {"saved": saved, "brain": updated_brain}
+
+
+@router.get("/mcp/tools")
+def list_mcp_tools():
+    return {"tools": mcp_registry.list_tools()}
+
+
+@router.post("/mcp/execute")
+def execute_mcp_tool(req: MCPExecuteRequest):
+    res = mcp_registry.execute_tool(
+        tool_name=req.tool_name,
+        params=req.params,
+        user_approved=req.user_approved,
+    )
+    return res.model_dump()

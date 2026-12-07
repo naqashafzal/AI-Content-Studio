@@ -54,14 +54,17 @@ class AutonomousStudioOrchestrator:
         self._update_progress("Synthesizing Strategy & Preferences", 0.05)
         self._log(f"Starting Autonomous Creative Production for topic: '{topic}'")
 
-        # 1. Learning Check: Inject saved user preferences
+        # 1. Learning Check: Inject saved user preferences & Channel Performance Brain
         preferred_style = self.learning_agent.get_preference("user_preference", "default_style", style)
+        channel_context = self.learning_agent.get_channel_context_prompt()
         self._log(f"Loaded active style profile: '{preferred_style}'")
+        if channel_context:
+            self._log("Injected Channel Performance Brain learnings into Creative Director.")
 
-        # 2. Research Phase
-        self._update_progress("Deep Research & Fact Verification", 0.20)
+        # 2. Research Phase (Live Web-Grounded)
+        self._update_progress("Deep Grounded Research & Fact Verification", 0.20)
         research = self.research_agent.research_topic(topic)
-        self._log(f"Research complete: {len(research.key_insights)} insights, {len(research.facts_ledger)} verified facts.")
+        self._log(f"Research complete: {len(research.key_insights)} insights, {len(research.facts_ledger)} verified facts, {len(research.grounded_sources)} live sources.")
         if self.job_id:
             save_stage_checkpoint(self.job_id, "research", research.model_dump())
 
@@ -71,7 +74,8 @@ class AutonomousStudioOrchestrator:
             topic=topic,
             research=research,
             target_duration_sec=duration_sec,
-            style=preferred_style
+            style=preferred_style,
+            channel_context=channel_context or None,
         )
         self._log(f"Script planned: '{script_plan.title}' with {len(script_plan.scenes)} scenes.")
 
@@ -233,18 +237,36 @@ class AutonomousStudioOrchestrator:
                     "-c:a", "pcm_s16le", audio_path
                 ], check=True, capture_output=True)
 
-            # 2. Generate visual frame / B-roll for scene
+            # 2. Generate visual frame / AI image / B-roll for scene with camera_framing motion
+            from server.core.media_accel import get_video_encode_args, build_camera_motion_filter, find_system_ttf
+
             seg_video_path = os.path.join(output_dir, f"scene_{scene_num}_seg.mp4")
             broll_path = os.path.join(output_dir, f"scene_{scene_num}_raw.mp4")
-            has_broll = False
+            ai_img_path = os.path.join(output_dir, f"scene_{scene_num}_ai.png")
+            framing = str(scene.get("camera_framing", "Wide"))
+            broll_query = str(scene.get("broll_query") or "").strip() or " ".join(visual_desc.split()[:4]) or title
+            enc_args = get_video_encode_args(fast=True)
 
+            has_broll = False
+            has_ai_image = False
+
+            # Priority 1: Stock B-Roll video when Pixabay key is configured
             if pixabay_key:
                 try:
                     px = PixabayClient(pixabay_key)
-                    query = " ".join(visual_desc.split()[:4]) or title
-                    has_broll = px.download_video(query, broll_path, is_vertical=False)
+                    has_broll = px.download_video(broll_query, broll_path, is_vertical=False)
                 except Exception:
                     has_broll = False
+
+            # Priority 2: AI Keyframe Image Generation (Gemini / WaveSpeed) + Ken Burns camera motion
+            if not has_broll and gemini_key:
+                try:
+                    g_client = GoogleClient(config)
+                    if hasattr(g_client, "generate_image"):
+                        g_client.generate_image(visual_desc, ai_img_path, aspect_ratio="16:9")
+                        has_ai_image = os.path.exists(ai_img_path) and os.path.getsize(ai_img_path) > 1000
+                except Exception as e:
+                    logging.debug(f"AI keyframe skipped for scene {scene_num}: {e}")
 
             if has_broll and os.path.exists(broll_path):
                 subprocess.run([
@@ -253,43 +275,64 @@ class AutonomousStudioOrchestrator:
                     "-i", audio_path,
                     "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24",
                     "-map", "0:v:0", "-map", "1:a:0",
-                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-shortest", "-t", str(dur),
+                    *enc_args,
+                    "-c:a", "aac", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+                    "-shortest", "-t", str(dur),
+                    seg_video_path
+                ], check=True, capture_output=True)
+            elif has_ai_image:
+                vf_motion = build_camera_motion_filter(framing, dur, width=1280, height=720, fps=24)
+                subprocess.run([
+                    "ffmpeg", "-y",
+                    "-loop", "1", "-i", ai_img_path,
+                    "-i", audio_path,
+                    "-vf", vf_motion,
+                    *enc_args,
+                    "-c:a", "aac", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+                    "-shortest", "-t", str(dur),
                     seg_video_path
                 ], check=True, capture_output=True)
             else:
-                # Create styled storyboard visual card using Pillow
+                # High-resolution styled cinema storyboard card with TrueType typography + camera motion
                 img_path = os.path.join(output_dir, f"scene_{scene_num}.png")
-                img = Image.new("RGB", (1280, 720), color=(15, 18, 32))
+                img = Image.new("RGB", (1280, 720), color=(11, 15, 25))
                 draw = ImageDraw.Draw(img)
-                # Accent header bar
-                draw.rectangle([(0, 0), (1280, 8)], fill=(16, 185, 129))
-                draw.text((60, 50), f"SCENE {scene_num}  |  {title.upper()[:45]}", fill=(16, 185, 129))
-                draw.text((60, 110), f"Visual: {visual_desc[:85]}", fill=(148, 163, 184))
-                # Wrap narration text
+                bold_ttf = find_system_ttf(bold=True)
+                reg_ttf = find_system_ttf(bold=False)
+                font_tag = ImageFont.truetype(bold_ttf, 22) if bold_ttf else ImageFont.load_default()
+                font_body = ImageFont.truetype(bold_ttf, 44) if bold_ttf else ImageFont.load_default()
+                font_sub = ImageFont.truetype(reg_ttf, 24) if reg_ttf else ImageFont.load_default()
+
+                draw.rectangle([(0, 0), (1280, 10)], fill=(102, 252, 241))
+                draw.rectangle([(60, 56), (480, 102)], fill=(18, 36, 46), outline=(102, 252, 241), width=2)
+                draw.text((80, 66), f"SCENE {scene_num}  •  {framing.upper()}", fill=(102, 252, 241), font=font_tag)
+                draw.text((60, 130), f"{title.upper()[:52]}", fill=(148, 163, 184), font=font_sub)
+
                 words = narration.split()
-                lines = []
-                cur = []
+                lines, cur = [], []
                 for w in words:
                     cur.append(w)
-                    if len(" ".join(cur)) > 56:
+                    if len(" ".join(cur)) > 36:
                         lines.append(" ".join(cur))
                         cur = []
                 if cur:
                     lines.append(" ".join(cur))
-                y_pos = 260
-                for line in lines[:6]:
-                    draw.text((60, y_pos), line, fill=(248, 250, 252))
-                    y_pos += 42
+                y_pos = 235
+                for line in lines[:5]:
+                    draw.text((60, y_pos), line, fill=(248, 250, 252), font=font_body)
+                    y_pos += 62
+                draw.text((60, 645), f"Visual Cue: {visual_desc[:90]}", fill=(100, 116, 139), font=font_sub)
                 img.save(img_path)
 
+                vf_motion = build_camera_motion_filter(framing, dur, width=1280, height=720, fps=24)
                 subprocess.run([
                     "ffmpeg", "-y",
                     "-loop", "1", "-i", img_path,
                     "-i", audio_path,
-                    "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
-                    "-pix_fmt", "yuv420p", "-vf", "scale=1280:720,fps=24",
-                    "-c:a", "aac", "-shortest", "-t", str(dur),
+                    "-vf", vf_motion,
+                    *enc_args,
+                    "-c:a", "aac", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+                    "-shortest", "-t", str(dur),
                     seg_video_path
                 ], check=True, capture_output=True)
 

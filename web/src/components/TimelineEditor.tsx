@@ -2,9 +2,9 @@
 
 import { apiFetch } from "@/lib/api";
 
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { API_BASE_URL } from "@/lib/api";
-import { Play, Pause, Scissors, Type, Image as ImageIcon, Volume2, VolumeX, Lock, Unlock, Sparkles, Send, Trash2, Check, RefreshCw } from "lucide-react";
+import { Play, Pause, Scissors, Type, Image as ImageIcon, Volume2, VolumeX, Lock, Unlock, Sparkles, Send, Trash2, Check, RefreshCw, Undo2 } from "lucide-react";
 
 interface TranscriptSegment {
   id: string;
@@ -45,14 +45,16 @@ interface TimelineEditorProps {
 
 export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEditorProps) {
   const [isPlaying, setIsPlaying] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [startTime, setStartTime] = useState(clip?.start || 0);
   const [endTime, setEndTime] = useState(clip?.end || 30);
   const [activeTab, setActiveTab] = useState<"tracks" | "transcript">("tracks");
+  const [undoStack, setUndoStack] = useState<Array<{ start: number; end: number; segments: TranscriptSegment[] }>>([]);
   
   // Audio & Layer track states
   const [isBgmMuted, setIsBgmMuted] = useState(false);
   const [isVoiceLocked, setIsVoiceLocked] = useState(false);
-  const [brollClips] = useState(clip?.broll || [
+  const [brollClips, setBrollClips] = useState(clip?.broll || [
     { start_offset: 2, end_offset: 6, subject: "Technology & Code" }
   ]);
 
@@ -75,10 +77,41 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
 
   const duration = Math.max(0.1, endTime - startTime);
 
+  const pushUndo = () => {
+    setUndoStack((prev) => [...prev.slice(-15), { start: startTime, end: endTime, segments: transcriptSentences }]);
+  };
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setStartTime(last.start);
+    setEndTime(last.end);
+    setTranscriptSentences(last.segments);
+    setAiStatusMsg("Undid last timeline edit.");
+  };
+
+  const togglePlayback = () => {
+    const v = videoRef.current;
+    if (v) {
+      if (v.paused) {
+        if (v.currentTime < startTime || v.currentTime >= endTime) v.currentTime = startTime;
+        v.play().catch(() => {});
+        setIsPlaying(true);
+      } else {
+        v.pause();
+        setIsPlaying(false);
+      }
+    } else {
+      setIsPlaying(!isPlaying);
+    }
+  };
+
   const handleApplyAICommand = async () => {
     if (!aiCommand.trim()) return;
+    pushUndo();
     setIsProcessingAI(true);
-    setAiStatusMsg("AI analyzing timeline...");
+    setAiStatusMsg("AI Co-Editor compiling timeline operations...");
 
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/timeline/ai-command`, {
@@ -89,7 +122,9 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
             duration: duration,
             aspect_ratio: "9:16",
             tracks: [
-              { name: "V1 Video", track_type: "video", clips: [{ start_time: startTime, end_time: endTime }] }
+              { name: "V2 B-Roll", track_type: "broll", clips: brollClips.map((b) => ({ start_time: b.start_offset, end_time: b.end_offset, text: b.subject })) },
+              { name: "V1 Video", track_type: "video", clips: [{ start_time: startTime, end_time: endTime }] },
+              { name: "A2 Music", track_type: "music", volume: isBgmMuted ? 0.0 : 0.1, clips: [] },
             ]
           },
           command: aiCommand
@@ -97,10 +132,22 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
       });
       const data = await res.json();
       if (data.action_taken) {
-        setAiStatusMsg(data.action_taken);
-        // If speedup or pause removal occurred, simulate adjustment
-        if (aiCommand.toLowerCase().includes("speed") || aiCommand.toLowerCase().includes("pause")) {
-          setEndTime(prev => Math.max(startTime + 5, prev - 2.5));
+        setAiStatusMsg(`${data.action_taken}${data.engine ? ` (${data.engine.toUpperCase()})` : ""}`);
+        const updated = data.updated_timeline;
+        if (updated?.tracks) {
+          const vTrack = updated.tracks.find((t: any) => t.track_type === "video");
+          if (vTrack?.clips?.[0]) {
+            setStartTime(vTrack.clips[0].start_time);
+            setEndTime(Math.max(vTrack.clips[0].start_time + 1, vTrack.clips[0].end_time));
+          }
+          const bTrack = updated.tracks.find((t: any) => t.track_type === "broll");
+          if (bTrack?.clips) {
+            setBrollClips(bTrack.clips.map((c: any) => ({ start_offset: c.start_time, end_offset: c.end_time, subject: c.text || "B-Roll" })));
+          }
+          const mTrack = updated.tracks.find((t: any) => t.track_type === "music");
+          if (mTrack && typeof mTrack.volume === "number") {
+            setIsBgmMuted(mTrack.volume <= 0.001);
+          }
         }
       }
     } catch {
@@ -114,6 +161,7 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
   const handleDeleteSentence = (id: string) => {
     const target = transcriptSentences.find(s => s.id === id);
     if (!target) return;
+    pushUndo();
     const sentenceDur = Math.max(0.2, target.end - target.start);
     setTranscriptSentences(prev => prev.filter(s => s.id !== id));
     setHasDeletedSegments(true);
@@ -156,6 +204,14 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
             </button>
           </div>
 
+          <button
+            onClick={handleUndo}
+            disabled={undoStack.length === 0}
+            title="Undo last edit"
+            className="px-3 py-1.5 text-xs font-bold text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 rounded-lg transition-colors flex items-center gap-1 disabled:opacity-35"
+          >
+            <Undo2 className="h-3.5 w-3.5" /> Undo
+          </button>
           <button onClick={onCancel} className="px-4 py-1.5 text-xs font-bold text-zinc-400 hover:text-white transition-colors">
             Cancel
           </button>
@@ -173,17 +229,33 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
         {/* Left Video Monitor */}
         <div className="w-[380px] p-6 border-r border-white/10 flex flex-col items-center justify-center bg-black/60 relative">
           <div className="aspect-[9/16] w-full max-h-[360px] bg-black border border-white/10 rounded-xl flex flex-col items-center justify-center shadow-2xl relative overflow-hidden group">
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
-            <div className="text-center z-10 px-4">
-              <span className="text-[10px] font-bold tracking-widest text-[#66fcf1] uppercase bg-[#66fcf1]/10 px-2 py-0.5 rounded border border-[#66fcf1]/30">
-                Live 9:16 Preview
-              </span>
-              <p className="text-white font-bold text-sm mt-3 line-clamp-2">{clip?.title || "Target Clip"}</p>
-              <p className="text-zinc-500 text-xs font-mono mt-1">Duration: {duration.toFixed(1)}s</p>
-            </div>
+            {clip?.source ? (
+              <video
+                ref={videoRef}
+                src={clip.source.startsWith("http") ? clip.source : `${API_BASE_URL}/api/generate/media?path=${encodeURIComponent(clip.source)}`}
+                className="w-full h-full object-cover"
+                onTimeUpdate={(e) => {
+                  if (e.currentTarget.currentTime >= endTime) {
+                    e.currentTarget.pause();
+                    setIsPlaying(false);
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
+                <div className="text-center z-10 px-4">
+                  <span className="text-[10px] font-bold tracking-widest text-[#66fcf1] uppercase bg-[#66fcf1]/10 px-2 py-0.5 rounded border border-[#66fcf1]/30">
+                    Live 9:16 Preview
+                  </span>
+                  <p className="text-white font-bold text-sm mt-3 line-clamp-2">{clip?.title || "Target Clip"}</p>
+                  <p className="text-zinc-500 text-xs font-mono mt-1">Duration: {duration.toFixed(1)}s</p>
+                </div>
+              </>
+            )}
             
             <button 
-              onClick={() => setIsPlaying(!isPlaying)}
+              onClick={togglePlayback}
               className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/40"
             >
               <div className="h-12 w-12 rounded-full bg-[#66fcf1] text-black flex items-center justify-center shadow-lg">

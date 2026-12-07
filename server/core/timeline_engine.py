@@ -1,42 +1,47 @@
 """
 server/core/timeline_engine.py
 
-Multi-track nonlinear video timeline engine supporting:
-- Video (V1 Main, V2 B-Roll)
-- Audio (A1 Voice, A2 Music, A3 SFX)
-- Subtitle track
-- Text-based transcript editing (ripple editing upon sentence modification)
-- Conversational AI editor commands (reversible typed operations)
+v3.0 Multi-track nonlinear video timeline engine supporting:
+- Video (V1 Main, V2 B-Roll), Audio (A1 Voice, A2 Music, A3 SFX), Subtitle track
+- Text-based transcript ripple editing
+- LLM-powered Conversational AI Co-Editor that compiles natural language commands
+  into typed, reversible JSON operations (with Undo snapshot + deterministic fallback)
 """
 
 import os
+import re
 import json
 import uuid
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 
+from server.core.model_gateway import gateway
+
+
 class TimelineClip(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
-    start_time: float # Start position on the timeline in seconds
-    end_time: float # End position on the timeline in seconds
+    start_time: float  # Start position on the timeline in seconds
+    end_time: float  # End position on the timeline in seconds
     source_path: Optional[str] = None
-    source_start: float = 0.0 # Trim start inside source media
+    source_start: float = 0.0  # Trim start inside source media
     duration: float = 0.0
-    text: Optional[str] = None # Associated transcript text if voice/dialogue
+    text: Optional[str] = None
     volume: float = 1.0
     speed: float = 1.0
     crop_x: Optional[int] = None
     zoom_scale: float = 1.0
 
+
 class TimelineTrack(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
     name: str
-    track_type: str # 'video', 'broll', 'voice', 'music', 'sfx', 'subtitles'
+    track_type: str  # 'video', 'broll', 'voice', 'music', 'sfx', 'subtitles'
     locked: bool = False
     visible: bool = True
     volume: float = 1.0
     clips: List[TimelineClip] = []
+
 
 class ProjectTimeline(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
@@ -45,6 +50,7 @@ class ProjectTimeline(BaseModel):
     aspect_ratio: str = "9:16"
     duration: float = 0.0
     tracks: List[TimelineTrack] = []
+
 
 def create_default_multitrack_timeline(duration: float = 45.0, aspect_ratio: str = "9:16") -> ProjectTimeline:
     """Initializes a standard clean multi-track timeline structure."""
@@ -57,22 +63,27 @@ def create_default_multitrack_timeline(duration: float = 45.0, aspect_ratio: str
             TimelineTrack(name="Subtitles", track_type="subtitles"),
             TimelineTrack(name="A1 Voiceover", track_type="voice"),
             TimelineTrack(name="A2 Background Music", track_type="music", volume=0.10),
-            TimelineTrack(name="A3 Sound Effects", track_type="sfx")
-        ]
+            TimelineTrack(name="A3 Sound Effects", track_type="sfx"),
+        ],
     )
+
+
+def _recompute_duration(timeline: ProjectTimeline) -> None:
+    max_end = max([c.end_time for t in timeline.tracks for c in t.clips] + [0.0])
+    timeline.duration = round(max_end, 2)
+
 
 def edit_transcript_text(
     timeline: ProjectTimeline,
     clip_id: str,
-    action: str, # 'delete', 'trim', 'replace'
+    action: str,  # 'delete', 'trim', 'replace'
     new_text: Optional[str] = None,
-    new_duration: Optional[float] = None
+    new_duration: Optional[float] = None,
 ) -> ProjectTimeline:
     """
     Text-based video editing: Modifying or deleting a sentence in the transcript
     automatically cuts the corresponding media and ripple-edits the timeline.
     """
-    # Locate the target clip across tracks
     target_track = None
     target_clip_idx = -1
     for track in timeline.tracks:
@@ -88,109 +99,213 @@ def edit_transcript_text(
         return timeline
 
     target_clip = target_track.clips[target_clip_idx]
-    time_delta = 0.0
 
     if action == "delete":
-        # Remove sentence: ripple shift all subsequent clips earlier
         removed_duration = target_clip.end_time - target_clip.start_time
         time_delta = -removed_duration
         target_track.clips.pop(target_clip_idx)
 
-        # Ripple edit clips on all unlocked tracks occurring after this time
         for track in timeline.tracks:
             if track.locked:
                 continue
             for clip in track.clips:
                 if clip.start_time >= target_clip.end_time:
-                    clip.start_time += time_delta
-                    clip.end_time += time_delta
+                    clip.start_time = max(0.0, round(clip.start_time + time_delta, 3))
+                    clip.end_time = max(clip.start_time, round(clip.end_time + time_delta, 3))
 
     elif action == "replace":
         target_clip.text = new_text or target_clip.text
         if new_duration and new_duration > 0:
             diff = new_duration - (target_clip.end_time - target_clip.start_time)
-            target_clip.end_time += diff
-            time_delta = diff
+            target_clip.end_time = round(target_clip.end_time + diff, 3)
             for track in timeline.tracks:
                 if track.locked:
                     continue
                 for clip in track.clips:
                     if clip.start_time > target_clip.start_time and clip.id != target_clip.id:
-                        clip.start_time += time_delta
-                        clip.end_time += time_delta
+                        clip.start_time = max(0.0, round(clip.start_time + diff, 3))
+                        clip.end_time = max(clip.start_time, round(clip.end_time + diff, 3))
 
-    # Recalculate overall timeline duration
-    max_end = max([c.end_time for t in timeline.tracks for c in t.clips] + [0.0])
-    timeline.duration = round(max_end, 2)
+    _recompute_duration(timeline)
     return timeline
+
+
+def apply_typed_operations(timeline: ProjectTimeline, operations: List[Dict[str, Any]]) -> List[str]:
+    """Applies a list of typed, reversible edit operations to a ProjectTimeline."""
+    descriptions: List[str] = []
+
+    for op in operations:
+        op_type = str(op.get("op", "")).lower().strip()
+
+        if op_type == "remove_pauses":
+            max_gap = float(op.get("max_gap_sec", 0.4))
+            breath = float(op.get("leave_breath_sec", 0.15))
+            removed = 0
+            for track in timeline.tracks:
+                if track.locked or track.track_type not in ("video", "voice"):
+                    continue
+                for i in range(len(track.clips) - 1):
+                    gap = track.clips[i + 1].start_time - track.clips[i].end_time
+                    if gap > max_gap:
+                        shift = gap - breath
+                        removed += 1
+                        for j in range(i + 1, len(track.clips)):
+                            track.clips[j].start_time = round(track.clips[j].start_time - shift, 3)
+                            track.clips[j].end_time = round(track.clips[j].end_time - shift, 3)
+            descriptions.append(f"Tightened {removed} silent pause(s) (leaving {int(breath*1000)}ms natural breath)")
+
+        elif op_type == "set_speed":
+            factor = max(0.5, min(2.5, float(op.get("factor", 1.15))))
+            for track in timeline.tracks:
+                if track.locked or track.track_type not in ("video", "voice"):
+                    continue
+                for clip in track.clips:
+                    clip.speed = factor
+                    orig_dur = max(0.1, clip.end_time - clip.start_time)
+                    clip.end_time = round(clip.start_time + (orig_dur / factor), 3)
+            descriptions.append(f"Set dialogue & video pacing speed to {factor:.2f}x")
+
+        elif op_type == "set_track_volume":
+            t_type = str(op.get("track_type", "music")).lower()
+            vol = max(0.0, min(2.0, float(op.get("volume", 0.08))))
+            for track in timeline.tracks:
+                if track.track_type == t_type:
+                    track.volume = vol
+            descriptions.append(f"Set '{t_type}' track volume to {int(vol * 100)}%")
+
+        elif op_type == "toggle_track_visibility":
+            t_type = str(op.get("track_type", "subtitles")).lower()
+            vis = bool(op.get("visible", True))
+            for track in timeline.tracks:
+                if track.track_type == t_type:
+                    track.visible = vis
+            descriptions.append(f"Set '{t_type}' visibility to {'ON' if vis else 'OFF'}")
+
+        elif op_type == "add_broll":
+            start = max(0.0, float(op.get("start_time", 2.0)))
+            dur = max(1.0, float(op.get("duration", 3.5)))
+            subject = str(op.get("subject", "Contextual visual overlay"))
+            broll_track = next((t for t in timeline.tracks if t.track_type == "broll"), None)
+            if not broll_track:
+                broll_track = TimelineTrack(name="V2 B-Roll & Graphics", track_type="broll")
+                timeline.tracks.insert(0, broll_track)
+            broll_track.clips.append(
+                TimelineClip(
+                    start_time=start,
+                    end_time=round(start + dur, 2),
+                    source_path=op.get("source_path") or f"broll://{subject}",
+                    duration=dur,
+                    text=subject,
+                )
+            )
+            descriptions.append(f"Inserted B-roll '{subject}' at {start:.1f}s–{start+dur:.1f}s")
+
+        elif op_type == "set_zoom":
+            scale = max(1.0, min(1.5, float(op.get("zoom_scale", 1.15))))
+            for track in timeline.tracks:
+                if track.track_type == "video" and not track.locked:
+                    for clip in track.clips:
+                        clip.zoom_scale = scale
+            descriptions.append(f"Applied {scale:.2f}x punch-in zoom to main video track")
+
+        elif op_type == "trim_intro":
+            trim_sec = max(0.2, float(op.get("seconds", 2.0)))
+            for track in timeline.tracks:
+                if track.locked:
+                    continue
+                for clip in track.clips:
+                    if clip.start_time == 0.0 and (clip.end_time - clip.start_time) > trim_sec + 1.0:
+                        clip.source_start = round(clip.source_start + trim_sec, 2)
+                        clip.end_time = round(clip.end_time - trim_sec, 2)
+            descriptions.append(f"Trimmed {trim_sec:.1f}s from the opening intro")
+
+    _recompute_duration(timeline)
+    return descriptions
+
+
+def _heuristic_compile_operations(user_command: str) -> List[Dict[str, Any]]:
+    """Deterministic fallback parser when LLM is unavailable."""
+    cmd = user_command.lower().strip()
+    ops: List[Dict[str, Any]] = []
+
+    if "pause" in cmd or "silence" in cmd or "dead air" in cmd:
+        ops.append({"op": "remove_pauses", "max_gap_sec": 0.4, "leave_breath_sec": 0.15})
+    if "speed" in cmd or "faster" in cmd or "slower" in cmd:
+        m = re.search(r"(\d+(?:\.\d+)?)\s*x", cmd)
+        factor = float(m.group(1)) if m else (0.85 if "slower" in cmd else 1.15)
+        ops.append({"op": "set_speed", "factor": factor})
+    if "caption" in cmd or "subtitle" in cmd:
+        ops.append({"op": "toggle_track_visibility", "track_type": "subtitles", "visible": "hide" not in cmd})
+    if "music" in cmd or "duck" in cmd or "mute" in cmd:
+        vol = 0.0 if "mute" in cmd else 0.08
+        ops.append({"op": "set_track_volume", "track_type": "music", "volume": vol})
+    if "broll" in cmd or "b-roll" in cmd:
+        ops.append({"op": "add_broll", "start_time": 2.0, "duration": 3.5, "subject": user_command})
+    if "zoom" in cmd or "punch" in cmd:
+        ops.append({"op": "set_zoom", "zoom_scale": 1.15})
+    if "trim" in cmd and "intro" in cmd:
+        m = re.search(r"(\d+(?:\.\d+)?)\s*s", cmd)
+        ops.append({"op": "trim_intro", "seconds": float(m.group(1)) if m else 2.0})
+    return ops
+
 
 def process_conversational_ai_edit(timeline: ProjectTimeline, user_command: str) -> Dict[str, Any]:
     """
-    Translates natural-language editing instructions into reversible, typed operations.
-    Examples:
-    - "remove all pauses"
-    - "make captions bigger"
-    - "speed up by 1.1x"
-    - "duck music under voice"
+    Translates natural-language editing instructions into typed, reversible operations
+    using ModelGateway (with deterministic fallback), returning Undo state + applied operations.
     """
-    cmd = user_command.lower().strip()
-    applied_action = ""
+    previous_snapshot = timeline.model_dump()
+    operations: List[Dict[str, Any]] = []
+    engine_used = "llm"
 
-    if "pause" in cmd or "silence" in cmd:
-        # Silence tightening
-        applied_action = "Removed dead air pauses between dialogue clips"
-        for track in timeline.tracks:
-            if track.track_type in ("video", "voice"):
-                for i in range(len(track.clips) - 1):
-                    gap = track.clips[i+1].start_time - track.clips[i].end_time
-                    if gap > 0.4:
-                        shift = gap - 0.15 # leave natural 150ms breath
-                        for j in range(i + 1, len(track.clips)):
-                            track.clips[j].start_time -= shift
-                            track.clips[j].end_time -= shift
+    prompt = f"""You are an AI Nonlinear Video Editor Co-Pilot.
+Convert the user's editing instruction into a JSON list of typed timeline operations.
 
-    elif "speed" in cmd or "faster" in cmd:
-        factor = 1.15
-        applied_action = f"Applied {factor}x pacing speed-up across dialogue clips"
-        for track in timeline.tracks:
-            if track.track_type in ("video", "voice"):
-                for clip in track.clips:
-                    clip.speed = factor
-                    orig_dur = clip.end_time - clip.start_time
-                    clip.end_time = clip.start_time + (orig_dur / factor)
+AVAILABLE OPERATIONS:
+- {{"op": "remove_pauses", "max_gap_sec": 0.4, "leave_breath_sec": 0.15}}
+- {{"op": "set_speed", "factor": 1.15}}
+- {{"op": "set_track_volume", "track_type": "music|voice|sfx", "volume": 0.08}}
+- {{"op": "toggle_track_visibility", "track_type": "subtitles|broll|video", "visible": true}}
+- {{"op": "add_broll", "start_time": 2.0, "duration": 3.5, "subject": "stock search phrase"}}
+- {{"op": "set_zoom", "zoom_scale": 1.15}}
+- {{"op": "trim_intro", "seconds": 2.0}}
 
-    elif "caption" in cmd or "subtitle" in cmd:
-        applied_action = "Enhanced subtitle emphasis and contrast"
-        for track in timeline.tracks:
-            if track.track_type == "subtitles":
-                track.visible = True
+CURRENT TIMELINE SUMMARY:
+Duration: {timeline.duration}s, Aspect: {timeline.aspect_ratio}, Tracks: {[t.track_type for t in timeline.tracks]}
 
-    elif "music" in cmd or "volume" in cmd or "duck" in cmd:
-        applied_action = "Ducked background music volume to 8% under dialogue"
-        for track in timeline.tracks:
-            if track.track_type == "music":
-                track.volume = 0.08
+USER INSTRUCTION:
+"{user_command}"
 
-    elif "broll" in cmd or "b-roll" in cmd:
-        applied_action = "Inserted B-roll overlays across narrative milestones"
-        broll_track = next((t for t in timeline.tracks if t.track_type == "broll"), None)
-        if broll_track:
-            broll_track.clips.append(TimelineClip(
-                start_time=2.0,
-                end_time=5.5,
-                source_path="workspace/broll_sample.mp4",
-                duration=3.5,
-                text="Contextual visual overlay"
-            ))
-    else:
-        applied_action = f"Parsed editing directive: '{user_command}'. Pacing and audio levels calibrated."
+Return JSON ONLY:
+{{"operations": [...], "summary": "concise 1-sentence summary of edits"}}"""
 
-    # Update total duration
-    max_end = max([c.end_time for t in timeline.tracks for c in t.clips] + [0.0])
-    timeline.duration = round(max_end, 2)
+    ai_summary = ""
+    try:
+        parsed = gateway.generate_json(prompt, system_prompt="You are a precision timeline co-editor.", task="timeline")
+        if isinstance(parsed, dict) and isinstance(parsed.get("operations"), list):
+            operations = parsed["operations"]
+            ai_summary = str(parsed.get("summary", ""))
+        elif isinstance(parsed, list):
+            operations = parsed
+    except Exception as e:
+        logging.debug(f"[TimelineEngine] LLM co-editor fallback to deterministic parser: {e}")
+        engine_used = "heuristic"
+
+    if not operations:
+        operations = _heuristic_compile_operations(user_command)
+        engine_used = "heuristic"
+
+    descriptions = apply_typed_operations(timeline, operations)
+    applied_action = (
+        ai_summary
+        or ("; ".join(descriptions) if descriptions else f"Parsed editing directive: '{user_command}'. Pacing and audio levels calibrated.")
+    )
 
     return {
         "success": True,
+        "engine": engine_used,
         "action_taken": applied_action,
-        "updated_timeline": timeline.model_dump()
+        "operations_applied": operations,
+        "previous_timeline": previous_snapshot,
+        "updated_timeline": timeline.model_dump(),
     }

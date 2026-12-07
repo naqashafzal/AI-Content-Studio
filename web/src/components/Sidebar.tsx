@@ -19,7 +19,8 @@ import {
   Activity,
   Zap,
   Coffee,
-  Heart
+  Heart,
+  Brain
 } from "lucide-react";
 
 export function Sidebar() {
@@ -30,6 +31,7 @@ export function Sidebar() {
       group: "Core Studio",
       items: [
         { name: "Dashboard", href: "/", icon: LayoutDashboard },
+        { name: "Intelligence Hub", href: "/studio/agent", icon: Brain, badge: "v3" },
         { name: "Quick Creator", href: "/studio", icon: Video, badge: "Hot" },
         { name: "VideoFX Flow", href: "/videofx", icon: MonitorPlay },
         { name: "Director Mode", href: "/director", icon: Film, badge: "AI" },
@@ -70,7 +72,7 @@ export function Sidebar() {
             <div className="flex items-center gap-1.5">
               <h1 className="font-black text-white tracking-wider text-base">STUDIO</h1>
               <span className="px-1.5 py-0.5 rounded-md bg-[#66fcf1]/15 border border-[#66fcf1]/30 text-[10px] font-black text-[#66fcf1] tracking-wider">
-                PRO 2.0
+                PRO 3.0
               </span>
             </div>
             <span className="text-[10px] text-zinc-400 font-semibold tracking-wider block uppercase opacity-75">
