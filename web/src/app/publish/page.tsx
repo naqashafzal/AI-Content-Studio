@@ -158,7 +158,7 @@ export default function PublishPage() {
   const isInstagramConnected = Boolean(socialStatus.instagram?.connected);
 
   return (
-    <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500 flex flex-col h-[calc(100vh-6rem)]">
+    <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500 flex flex-col min-h-[calc(100vh-6rem)] pb-12">
       <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-white tracking-tight">Publish & Distribution</h1>

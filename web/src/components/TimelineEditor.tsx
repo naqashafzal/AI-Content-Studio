@@ -172,7 +172,7 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
   return (
     <div className="flex flex-col h-full bg-zinc-950 border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
       {/* Top Header */}
-      <div className="flex items-center justify-between p-4 border-b border-white/10 bg-zinc-900/60 backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-white/10 bg-zinc-900/60 backdrop-blur-md">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-[#66fcf1]/10 rounded-lg border border-[#66fcf1]/30">
             <Scissors className="h-4 w-4 text-[#66fcf1]" />
@@ -187,9 +187,9 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* View Toggle */}
-          <div className="flex bg-black/40 p-1 rounded-lg border border-white/10 mr-4">
+          <div className="flex bg-black/40 p-1 rounded-lg border border-white/10 sm:mr-2">
             <button
               onClick={() => setActiveTab("tracks")}
               className={`px-3 py-1 rounded text-xs font-bold transition-all ${activeTab === "tracks" ? "bg-white/10 text-white" : "text-zinc-500 hover:text-white"}`}
@@ -225,9 +225,9 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
       </div>
 
       {/* Main Workspace Body */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
         {/* Left Video Monitor */}
-        <div className="w-[380px] p-6 border-r border-white/10 flex flex-col items-center justify-center bg-black/60 relative">
+        <div className="w-full lg:w-[340px] xl:w-[380px] shrink-0 p-4 sm:p-6 border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col items-center justify-center bg-black/60 relative">
           <div className="aspect-[9/16] w-full max-h-[360px] bg-black border border-white/10 rounded-xl flex flex-col items-center justify-center shadow-2xl relative overflow-hidden group">
             {clip?.source ? (
               <video

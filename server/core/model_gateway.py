@@ -18,13 +18,17 @@ Features:
 import os
 import re
 import json
+import time
 import base64
+import hashlib
+import sqlite3
 import logging
 import threading
 import requests
 from datetime import datetime
 from typing import Dict, Any, Optional, List
 from config import load_config
+from server.core.security import DATA_DIR
 
 
 # Rough per-1M token pricing (input, output) in USD for transparent studio budgeting
@@ -328,12 +332,81 @@ class OllamaProvider(BaseModelProvider):
         return res.json().get("response", "")
 
 
+class _SQLiteResponseCache:
+    """FrugalGPT-style persistent response cache so repeated prompts cost $0 and 0ms."""
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+        self._lock = threading.Lock()
+        self._init_db()
+
+    def _init_db(self):
+        try:
+            os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+            with sqlite3.connect(self.db_path) as conn:
+                conn.execute(
+                    """CREATE TABLE IF NOT EXISTS llm_cache (
+                        cache_key TEXT PRIMARY KEY,
+                        task TEXT,
+                        provider TEXT,
+                        response TEXT,
+                        saved_usd REAL DEFAULT 0.0,
+                        created_at REAL
+                    )"""
+                )
+        except Exception as e:
+            logging.debug(f"[ModelGateway] Cache init skipped: {e}")
+
+    @staticmethod
+    def make_key(task: str, system_prompt: Optional[str], prompt: str, json_mode: bool) -> str:
+        raw = f"{task}|{int(json_mode)}|{system_prompt or ''}|{prompt}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def get(self, key: str, ttl_sec: int = 86400) -> Optional[str]:
+        with self._lock:
+            try:
+                with sqlite3.connect(self.db_path) as conn:
+                    row = conn.execute(
+                        "SELECT response, created_at FROM llm_cache WHERE cache_key = ?",
+                        (key,),
+                    ).fetchone()
+                    if row and (time.time() - float(row[1])) <= ttl_sec:
+                        return str(row[0])
+            except Exception:
+                return None
+        return None
+
+    def set(self, key: str, task: str, provider: str, response: str, est_cost: float = 0.0):
+        with self._lock:
+            try:
+                with sqlite3.connect(self.db_path) as conn:
+                    conn.execute(
+                        """INSERT OR REPLACE INTO llm_cache
+                           (cache_key, task, provider, response, saved_usd, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?)""",
+                        (key, task, provider, response, est_cost, time.time()),
+                    )
+            except Exception as e:
+                logging.debug(f"[ModelGateway] Cache write skipped: {e}")
+
+
+def _compress_prompt(text: str) -> str:
+    """FrugalGPT prompt adaptation: trims redundant whitespace/blank lines to cut token spend."""
+    if not text:
+        return text
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
 class ModelGateway:
-    def __init__(self, config: Optional[Dict[str, Any]] = None):
+    def __init__(self, config: Optional[Dict[str, Any]] = None, cache_path: Optional[str] = None):
         self._has_explicit_config = config is not None
         self.config = config or load_config()
         self._lock = threading.Lock()
         self._usage_log: List[Dict[str, Any]] = []
+        self._cache_hits: int = 0
+        self._estimated_savings_usd: float = 0.0
+        self._cache = _SQLiteResponseCache(cache_path or str(DATA_DIR / "llm_cache.db"))
         self._init_providers()
 
     def refresh_config(self):
@@ -388,6 +461,12 @@ class ModelGateway:
         profile = TASK_PROFILES.get(task, TASK_PROFILES["general"])
         tier = profile["tier"]
         engine_pref = self.config.get("TEXT_ENGINE", "Gemini API").lower()
+        local_first = bool(self.config.get("LOCAL_FIRST_MODE", False))
+
+        # FrugalGPT / RouteLLM Local-First Mode:
+        # Routine & text tasks try free local Ollama FIRST and escalate to cloud only on failure.
+        if local_first and tier != "multimodal":
+            return ["ollama", "gemini", "wavespeed", "openai", "openrouter", "anthropic"]
 
         # Task-aware routing:
         # - Grounded & multimodal tasks strongly prefer Gemini first (native Search Grounding & Vision)
@@ -410,6 +489,20 @@ class ModelGateway:
         elif "ollama" in engine_pref or "local" in engine_pref:
             return ["ollama", "gemini", "wavespeed", "openai", "openrouter", "anthropic"]
         return ["openai", "gemini", "openrouter", "anthropic", "wavespeed", "ollama"]
+
+    def _current_spend_usd(self) -> float:
+        with self._lock:
+            return round(sum(e["estimated_cost_usd"] for e in self._usage_log), 6)
+
+    def _budget_cap_usd(self) -> Optional[float]:
+        raw = self.config.get("API_BUDGET_CAP_USD")
+        if raw is None or raw == "":
+            return None
+        try:
+            val = float(raw)
+            return val if val >= 0 else None
+        except (TypeError, ValueError):
+            return None
 
     def _record_usage(self, provider: BaseModelProvider, task: str, prompt: str, output: str):
         in_tok = _estimate_tokens(prompt)
@@ -447,11 +540,17 @@ class ModelGateway:
              "multimodal": p.supports_multimodal(), "search_grounding": p.supports_search_grounding()}
             for k, p in self.providers.items()
         ]
+        cap = self._budget_cap_usd()
         return {
             "total_calls": len(entries),
             "total_input_tokens": total_in,
             "total_output_tokens": total_out,
             "total_estimated_cost_usd": total_cost,
+            "cache_hits": self._cache_hits,
+            "estimated_savings_usd": round(self._estimated_savings_usd, 6),
+            "local_first_mode": bool(self.config.get("LOCAL_FIRST_MODE", False)),
+            "budget_cap_usd": cap,
+            "budget_remaining_usd": round(max(0.0, cap - total_cost), 6) if cap is not None else None,
             "by_task": by_task,
             "recent_calls": entries[-20:],
             "providers": available,
@@ -460,6 +559,8 @@ class ModelGateway:
     def reset_usage(self):
         with self._lock:
             self._usage_log.clear()
+            self._cache_hits = 0
+            self._estimated_savings_usd = 0.0
 
     def generate(self, prompt: str, system_prompt: Optional[str] = None, task: str = "general", **kwargs) -> str:
         self.refresh_config()
@@ -470,23 +571,50 @@ class ModelGateway:
             "use_search": profile["use_search"],
             **kwargs,
         }
-        order = self.get_preferred_order(task)
-        last_error = None
+        compact_prompt = _compress_prompt(prompt)
+        compact_system = _compress_prompt(system_prompt) if system_prompt else None
 
+        # 1. FrugalGPT Response Cache check (enabled by default unless bypass_cache=True)
+        use_cache = bool(self.config.get("ENABLE_LLM_CACHE", True)) and not kwargs.get("bypass_cache", False)
+        cache_key = _SQLiteResponseCache.make_key(task, compact_system, compact_prompt, bool(merged_kwargs.get("json_mode")))
+        if use_cache:
+            cached = self._cache.get(cache_key)
+            if cached:
+                with self._lock:
+                    self._cache_hits += 1
+                    self._estimated_savings_usd += _estimate_cost("gemini-2.5-flash", _estimate_tokens(compact_prompt), _estimate_tokens(cached))
+                logging.info(f"[ModelGateway] Cache HIT for task '{task}' ($0.00 spent)")
+                return cached
+
+        # 2. Enforce Hard API Budget Cap (fallback exclusively to free local providers if cap reached)
+        cap = self._budget_cap_usd()
+        budget_exhausted = cap is not None and self._current_spend_usd() >= cap
+        order = self.get_preferred_order(task)
+        if budget_exhausted:
+            logging.warning(f"[ModelGateway] API budget cap (${cap}) reached. Restricting to free local providers.")
+            order = [k for k in order if k in ("ollama", "mock")]
+
+        last_error = None
         for provider_key in order:
             provider = self.providers.get(provider_key)
             if not provider or not provider.is_available():
                 continue
             try:
                 logging.info(f"[ModelGateway] Routing task '{task}' (tier={merged_kwargs['tier']}) -> '{provider.name}'")
-                text = provider.generate_text(prompt, system_prompt=system_prompt, **merged_kwargs)
+                text = provider.generate_text(compact_prompt, system_prompt=compact_system, **merged_kwargs)
                 if text and text.strip():
-                    self._record_usage(provider, task, (system_prompt or "") + prompt, text)
-                    return text.strip()
+                    cleaned = text.strip()
+                    self._record_usage(provider, task, (compact_system or "") + compact_prompt, cleaned)
+                    if use_cache:
+                        est_cost = _estimate_cost(provider.model_name, _estimate_tokens(compact_prompt), _estimate_tokens(cleaned))
+                        self._cache.set(cache_key, task, provider.name, cleaned, est_cost)
+                    return cleaned
             except Exception as e:
                 logging.warning(f"[ModelGateway] Provider '{provider.name}' failed for task '{task}': {e}. Failing over...")
                 last_error = e
 
+        if budget_exhausted:
+            raise Exception(f"API budget cap (${cap}) reached and no local Ollama provider is running.")
         if last_error:
             raise Exception(f"All configured AI model providers failed. Last error: {last_error}")
         raise Exception("No AI model provider is currently configured or available. Please provide an API key in Settings.")

@@ -249,29 +249,29 @@ export default function ClipperPage() {
     <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500 flex flex-col min-h-[calc(100vh-6rem)] pb-16">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
-          <Scissors className="h-8 w-8 text-[#66fcf1]" /> Magic AI Clipper 2.0
+          <Scissors className="h-8 w-8 text-[#66fcf1]" /> Magic AI Clipper 3.0
         </h1>
         <p className="text-zinc-400 mt-1">Advanced transcript analysis and auto-rendering for viral shorts.</p>
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
         
         {/* Left Side: Input & Progress */}
-        <div className="lg:col-span-4 flex flex-col space-y-6">
+        <div className="lg:col-span-5 flex flex-col space-y-6">
           <div className="glass-card p-6">
             <form onSubmit={handleGenerate} className="space-y-6">
-              <div className="flex bg-black/40 rounded-lg p-1 border border-white/10 mb-6">
+              <div className="flex bg-black/40 rounded-lg p-1 border border-white/10 mb-6 gap-1">
                 <button
                   type="button"
                   onClick={() => setInputType("youtube")}
-                  className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${inputType === "youtube" ? "bg-[#66fcf1] text-black shadow-md" : "text-zinc-500 hover:text-white"}`}
+                  className={`flex-1 py-2 px-3 text-xs font-bold whitespace-nowrap rounded-md transition-all ${inputType === "youtube" ? "bg-[#66fcf1] text-black shadow-md" : "text-zinc-500 hover:text-white"}`}
                 >
                   YouTube URL
                 </button>
                 <button
                   type="button"
                   onClick={() => setInputType("local")}
-                  className={`flex-1 py-2 text-sm font-bold rounded-md transition-all ${inputType === "local" ? "bg-[#66fcf1] text-black shadow-md" : "text-zinc-500 hover:text-white"}`}
+                  className={`flex-1 py-2 px-3 text-xs font-bold whitespace-nowrap rounded-md transition-all ${inputType === "local" ? "bg-[#66fcf1] text-black shadow-md" : "text-zinc-500 hover:text-white"}`}
                 >
                   Local Video
                 </button>
@@ -330,31 +330,31 @@ export default function ClipperPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase tracking-wider">Min sec</label>
+                  <label className="block text-[10px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider">Min sec</label>
                   <input type="number" min={5} max={maxDuration - 5} value={minDuration}
                     onChange={e => setMinDuration(Math.max(5, parseInt(e.target.value) || 5))}
                     className="modern-input" disabled={status === "processing"} />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase tracking-wider">Max sec</label>
+                  <label className="block text-[10px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider">Max sec</label>
                   <input type="number" min={minDuration + 5} max={180} value={maxDuration}
                     onChange={e => setMaxDuration(Math.min(180, parseInt(e.target.value) || 60))}
                     className="modern-input" disabled={status === "processing"} />
                 </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 mb-1 uppercase tracking-wider">Language</label>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="block text-[10px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider">Language</label>
                   <select value={language} onChange={e => setLanguage(e.target.value)}
-                    className="modern-input" disabled={status === "processing"}>
-                    <option value="auto">Auto</option>
-                    <option value="en">English</option>
-                    <option value="ur">Urdu</option>
-                    <option value="hi">Hindi</option>
-                    <option value="ar">Arabic</option>
-                    <option value="es">Spanish</option>
-                    <option value="fr">French</option>
-                    <option value="de">German</option>
+                    className="modern-select" disabled={status === "processing"}>
+                    <option value="auto" className="bg-black">Auto</option>
+                    <option value="en" className="bg-black">English</option>
+                    <option value="ur" className="bg-black">Urdu</option>
+                    <option value="hi" className="bg-black">Hindi</option>
+                    <option value="ar" className="bg-black">Arabic</option>
+                    <option value="es" className="bg-black">Spanish</option>
+                    <option value="fr" className="bg-black">French</option>
+                    <option value="de" className="bg-black">German</option>
                   </select>
                 </div>
               </div>
@@ -405,7 +405,7 @@ export default function ClipperPage() {
         </div>
 
         {/* Right Side: Results */}
-        <div className="lg:col-span-8 flex flex-col min-h-[550px]">
+        <div className="lg:col-span-7 flex flex-col min-h-[550px]">
           <div className="glass-card p-6 flex-1 flex flex-col">
             
             {status === "selection" ? (
@@ -484,7 +484,7 @@ export default function ClipperPage() {
                           {clip.judge_note && <span className="block text-xs text-zinc-500 mt-1">Editor: {clip.judge_note}</span>}
                         </p>
                         {clip.score_breakdown && (
-                          <div className="grid grid-cols-5 gap-2 mb-3">
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-3">
                             {[
                               ["AI", clip.score_breakdown.llm],
                               ["Judge", clip.score_breakdown.judge],
@@ -585,7 +585,7 @@ export default function ClipperPage() {
             ) : (
               <div className="h-full flex items-center justify-center text-zinc-500 flex-col gap-4 min-h-[300px]">
                 <Scissors className="h-12 w-12 opacity-20" />
-                <p>Awaiting YouTube input...</p>
+                <p>{inputType === "local" ? "Awaiting local video upload..." : "Awaiting YouTube input..."}</p>
               </div>
             )}
             

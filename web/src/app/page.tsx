@@ -45,6 +45,17 @@ function subscribeToClock(onChange: () => void) {
   return () => clearInterval(interval);
 }
 
+function formatProjectTitle(title: string, type: string) {
+  const cleaned = (title || "").trim();
+  const uuidRegex = /^(?:plan[\s_-]*)?[0-9a-f]{8}(?:-[0-9a-f]{2,12})*$/i;
+  if (uuidRegex.test(cleaned)) {
+    const shortId = cleaned.replace(/^plan[\s_-]*/i, "").slice(0, 8).toUpperCase();
+    const label = type === "clipper" ? "Viral Clipper" : type === "director" ? "Director Plan" : "Studio Project";
+    return `${label} #${shortId}`;
+  }
+  return cleaned || "Untitled Project";
+}
+
 export default function Dashboard() {
   const greeting = useSyncExternalStore(subscribeToClock, getGreeting, () => "Welcome back");
   const [stats, setStats] = useState({
@@ -83,17 +94,17 @@ export default function Dashboard() {
     <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500 pb-16">
       
       {/* Hero Showcase Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#0d131f] via-[#090e17] to-[#0d1624] border border-white/10 p-8 md:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-[0_20px_50px_rgba(0,0,0,0.6)]">
+      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#0d131f] via-[#090e17] to-[#0d1624] border border-white/10 p-5 sm:p-8 lg:p-10 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6 shadow-[0_20px_50px_rgba(0,0,0,0.6)]">
         {/* Glow Effects */}
         <div className="absolute top-0 right-1/4 -mt-20 w-96 h-96 bg-[#66fcf1] rounded-full blur-[140px] opacity-[0.12] pointer-events-none"></div>
         <div className="absolute bottom-0 right-0 -mb-24 w-80 h-80 bg-[#38bdf8] rounded-full blur-[120px] opacity-[0.08] pointer-events-none"></div>
         
-        <div className="relative z-10 max-w-xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[11px] font-extrabold tracking-widest uppercase mb-4 shadow-[0_0_15px_rgba(102,252,241,0.2)]">
-            <Sparkles className="h-3.5 w-3.5 fill-[#66fcf1]" />
-            AI Content Studio 2.0 Autonomous Engine
+        <div className="relative z-10 max-w-2xl min-w-0">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] sm:text-[11px] font-extrabold tracking-widest uppercase mb-4 shadow-[0_0_15px_rgba(102,252,241,0.2)]">
+            <Sparkles className="h-3.5 w-3.5 fill-[#66fcf1] shrink-0" />
+            <span>AI Content Studio 3.0 Autonomous Engine</span>
           </div>
-          <h1 className="text-3xl md:text-5xl font-black text-white tracking-tight leading-tight mb-3">
+          <h1 className="text-3xl sm:text-4xl xl:text-5xl font-black text-white tracking-tight leading-tight mb-3">
             {greeting}, <span className="bg-gradient-to-r from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent">Creator.</span>
           </h1>
           <p className="text-zinc-400 text-sm md:text-base leading-relaxed">
@@ -103,26 +114,26 @@ export default function Dashboard() {
           </p>
         </div>
 
-        <div className="relative z-10 flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+        <div className="relative z-10 flex flex-wrap items-center gap-3 w-full xl:w-auto shrink-0">
           <Link 
             href="/studio" 
-            className="btn-primary !w-full sm:!w-auto px-7 py-4 text-sm font-black shadow-[0_0_25px_rgba(102,252,241,0.4)]"
+            className="btn-primary !w-full sm:!w-auto px-6 py-3.5 text-sm font-black whitespace-nowrap shadow-[0_0_25px_rgba(102,252,241,0.4)]"
           >
-            <Plus className="h-4 w-4 stroke-[3]" />
+            <Plus className="h-4 w-4 stroke-[3] shrink-0" />
             Launch Creator Studio
           </Link>
           <Link 
-            href="/director" 
-            className="btn-secondary !w-full sm:!w-auto px-6 py-4 text-sm font-bold"
+            href="/studio/agent" 
+            className="btn-secondary !w-full sm:!w-auto px-5 py-3.5 text-sm font-bold whitespace-nowrap"
           >
-            <Film className="h-4 w-4 text-[#66fcf1]" />
-            Director Mode
+            <Sparkles className="h-4 w-4 text-[#66fcf1] shrink-0" />
+            Intelligence Hub v3
           </Link>
         </div>
       </div>
 
       {/* Telemetry Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[
           { label: "Videos Rendered", value: String(stats.total_generated), icon: Video, trend: `${stats.total_projects} Projects`, color: "text-[#66fcf1]" },
           { label: "Total Render Hours", value: String(stats.render_hours), icon: Clock, trend: `${stats.completed_jobs} Jobs Done`, color: "text-[#38bdf8]" },
@@ -157,7 +168,7 @@ export default function Dashboard() {
           <span className="text-xs text-zinc-400 font-medium">Click to open production workflow</span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {[
             { 
               title: "Autonomous Director", 
@@ -168,7 +179,7 @@ export default function Dashboard() {
               accent: "from-cyan-500/20 to-blue-500/10 border-cyan-500/30 text-[#66fcf1]" 
             },
             { 
-              title: "Magic AI Clipper 2.0", 
+              title: "Magic AI Clipper 3.0", 
               desc: "Auto-extract viral hooks from long videos using audio peaks and scene changes.", 
               icon: Scissors, 
               href: "/clipper", 
@@ -256,18 +267,20 @@ export default function Dashboard() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {recentProjects.slice(0, 3).map((proj) => (
               <div key={proj.id} className="glass-card p-4 space-y-3">
-                <div className="flex items-start justify-between">
-                  <div className="space-y-0.5">
-                    <h4 className="text-sm font-bold text-white line-clamp-1">{proj.title}</h4>
-                    <span className="text-[10px] text-zinc-400 font-medium uppercase tracking-wider">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <h4 className="text-sm font-bold text-white truncate" title={proj.title}>
+                      {formatProjectTitle(proj.title, proj.type)}
+                    </h4>
+                    <span className="text-[10px] text-zinc-400 font-medium uppercase tracking-wider block">
                       {proj.type} • {new Date(proj.created_at * 1000).toLocaleDateString()}
                     </span>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#66fcf1]/10 text-[#66fcf1] border border-[#66fcf1]/20">
-                    {proj.video_count} videos
+                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 text-[#66fcf1] border border-[#66fcf1]/20 shrink-0 whitespace-nowrap">
+                    {proj.video_count} {proj.video_count === 1 ? "video" : "videos"}
                   </span>
                 </div>
 

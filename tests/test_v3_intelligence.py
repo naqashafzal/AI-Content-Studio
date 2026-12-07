@@ -167,3 +167,45 @@ def test_mcp_gateway_v3_tools_and_approval():
     ok = mcp_registry.execute_tool("loudness_normalizer", {"target_lufs": -14.0})
     assert ok.success is True
     assert ok.data["target_lufs"] == -14.0
+
+
+def test_frugal_local_first_cache_and_budget_cap(tmp_path):
+    cache_db = str(tmp_path / "test_cache.db")
+    gw = ModelGateway(
+        config={"LOCAL_FIRST_MODE": True, "GEMINI_API_KEY": "k1", "ENABLE_LLM_CACHE": True},
+        cache_path=cache_db,
+    )
+    assert gw.get_preferred_order("creative")[0] == "ollama"
+    assert gw.get_preferred_order("timeline")[0] == "ollama"
+
+    # Test cache hit avoids second provider call
+    call_count = {"n": 0}
+    class CountingProvider(BaseModelProvider):
+        def __init__(self):
+            super().__init__("CountingCloud", model_name="gemini-2.5-flash")
+        def generate_text(self, prompt, system_prompt=None, **kwargs):
+            call_count["n"] += 1
+            return '{"cached": true}'
+
+    gw.providers = {"cloud": CountingProvider()}
+    gw.get_preferred_order = lambda task="general": ["cloud"]
+
+    r1 = gw.generate_json("Same prompt   with   extra spaces", task="general")
+    r2 = gw.generate_json("Same prompt with extra spaces", task="general")
+    assert r1 == {"cached": True} and r2 == {"cached": True}
+    assert call_count["n"] == 1
+    assert gw.get_usage_summary()["cache_hits"] == 1
+
+    # Test hard budget cap blocks paid cloud provider when cap == 0.0
+    gw_capped = ModelGateway(
+        config={"API_BUDGET_CAP_USD": 0.0, "ENABLE_LLM_CACHE": False},
+        cache_path=cache_db,
+    )
+    gw_capped.providers = {"gemini": CountingProvider()}
+    gw_capped.get_preferred_order = lambda task="general": ["gemini"]
+    try:
+        gw_capped.generate("Should block paid cloud", task="general")
+        assert False, "Expected budget cap to block paid cloud call"
+    except Exception as e:
+        assert "budget cap" in str(e).lower()
+

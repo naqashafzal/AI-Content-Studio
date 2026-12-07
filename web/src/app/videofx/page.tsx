@@ -135,7 +135,7 @@ export default function VideoFXPage() {
                 <SlidersHorizontal className="h-4 w-4 text-[#66fcf1]" />
                 <span className="text-xs font-bold uppercase tracking-widest text-zinc-300">Advanced Options</span>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[10px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider">Visual Style</label>
                   <select value={style} onChange={e => setStyle(e.target.value)} disabled={status === "running"} className="modern-select text-sm py-2">

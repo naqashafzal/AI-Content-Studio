@@ -201,11 +201,11 @@ export default function IntelligenceHubPage() {
   };
 
   const tabs: { id: TabId; label: string; icon: any }[] = [
-    { id: "trends", label: "Grounded Trends & Research", icon: TrendingUp },
-    { id: "packaging", label: "Thumbnail & Packaging Lab", icon: ImageIcon },
-    { id: "omnichannel", label: "1-to-10 Omnichannel", icon: Share2 },
-    { id: "brain", label: "Channel Performance Brain", icon: Brain },
-    { id: "telemetry", label: "Models, GPU & MCP", icon: Cpu },
+    { id: "trends", label: "Trends & Research", icon: TrendingUp },
+    { id: "packaging", label: "Thumbnail Lab", icon: ImageIcon },
+    { id: "omnichannel", label: "Omnichannel 1→10", icon: Share2 },
+    { id: "brain", label: "Channel Brain", icon: Brain },
+    { id: "telemetry", label: "Models & MCP", icon: Cpu },
   ];
 
   return (
@@ -225,9 +225,13 @@ export default function IntelligenceHubPage() {
         </div>
 
         {telemetry && (
-          <div className="flex items-center gap-3 text-xs bg-zinc-900/80 border border-white/10 rounded-xl px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-3 text-xs bg-zinc-900/80 border border-white/10 rounded-xl px-4 py-2.5">
             <span className="text-zinc-400">
               Encoder: <strong className="text-[#66fcf1] font-mono">{telemetry.hardware_encoder}</strong>
+            </span>
+            <span className="text-zinc-600">•</span>
+            <span className="text-zinc-400">
+              Cache Hits: <strong className="text-emerald-400">{telemetry.cache_hits ?? 0}</strong>
             </span>
             <span className="text-zinc-600">•</span>
             <span className="text-zinc-400">
@@ -242,7 +246,7 @@ export default function IntelligenceHubPage() {
       </div>
 
       {/* Tab Bar */}
-      <div className="flex flex-wrap gap-2 bg-zinc-950/70 p-1.5 rounded-2xl border border-white/10">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 bg-zinc-950/75 p-1.5 rounded-2xl border border-white/10">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -254,14 +258,14 @@ export default function IntelligenceHubPage() {
                 setError("");
                 if (t.id === "telemetry" || t.id === "brain") loadTelemetryAndBrain();
               }}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
+              className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
                 active
                   ? "bg-[#66fcf1] text-black shadow-[0_0_18px_rgba(102,252,241,0.3)]"
                   : "text-zinc-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <Icon className="h-4 w-4" />
-              {t.label}
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{t.label}</span>
             </button>
           );
         })}
@@ -280,7 +284,7 @@ export default function IntelligenceHubPage() {
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
               <TrendingUp className="h-5 w-5 text-[#66fcf1]" /> Live Grounded Trend Scanner
             </h2>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 value={niche}
                 onChange={(e) => setNiche(e.target.value)}
@@ -355,7 +359,7 @@ export default function IntelligenceHubPage() {
               <input
                 value={researchTopic}
                 onChange={(e) => setResearchTopic(e.target.value)}
-                placeholder="Enter any topic to research with live citations..."
+                placeholder="Topic to research & cite..."
                 className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white"
               />
               <button
@@ -552,7 +556,7 @@ export default function IntelligenceHubPage() {
               placeholder="Published Video Title"
               className="w-full bg-black/50 border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white"
             />
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="text-[10px] text-zinc-400 uppercase font-bold">Views</label>
                 <input value={snapViews} onChange={(e) => setSnapViews(e.target.value)} className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
@@ -587,7 +591,7 @@ export default function IntelligenceHubPage() {
             </h2>
             {brain ? (
               <div className="space-y-4">
-                <div className="grid grid-cols-3 gap-3 text-center">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
                   <div className="p-3 rounded-xl bg-black/40 border border-white/10">
                     <div className="text-xl font-black text-white">{brain.snapshots_analyzed}</div>
                     <div className="text-[10px] text-zinc-400 uppercase">Videos Analyzed</div>
@@ -648,8 +652,8 @@ export default function IntelligenceHubPage() {
           </div>
 
           <div className="glass-card p-6 space-y-4">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <Wrench className="h-5 w-5 text-[#66fcf1]" /> Registered MCP Studio Tools ({mcpTools.length})
+            <h2 className="text-base font-bold text-white flex items-center gap-2 whitespace-nowrap">
+              <Wrench className="h-5 w-5 text-[#66fcf1] shrink-0" /> MCP Studio Tools ({mcpTools.length})
             </h2>
             <div className="space-y-2">
               {mcpTools.map((tool: any) => (

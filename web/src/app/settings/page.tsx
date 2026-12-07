@@ -1,7 +1,8 @@
 "use client";
 
-import { Save, Key, Cpu, Sparkles, Loader2, CheckCircle, ShieldCheck, Coffee, Heart } from "lucide-react";
+import { Save, Key, Cpu, Sparkles, Loader2, CheckCircle, ShieldCheck, Coffee, Heart, Gauge } from "lucide-react";
 import { TabSelect } from "@/components/TabSelect";
+import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { useConfig } from "@/context/ConfigContext";
 
 export default function SettingsPage() {
@@ -116,6 +117,99 @@ export default function SettingsPage() {
               />
               <span className="text-[10px] text-zinc-500">Stock footage B-roll retrieval engine.</span>
             </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Anthropic Claude API Key</label>
+              <input 
+                type="password" 
+                value={String(config.ANTHROPIC_API_KEY || "")} 
+                onChange={e => updateConfig("ANTHROPIC_API_KEY", e.target.value)} 
+                className="modern-input" 
+                placeholder="Optional Claude key (sk-ant-...)" 
+              />
+              <span className="text-[10px] text-zinc-500">Optional frontier creative & reasoning provider.</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">OpenRouter API Key</label>
+              <input 
+                type="password" 
+                value={String(config.OPENROUTER_API_KEY || "")} 
+                onChange={e => updateConfig("OPENROUTER_API_KEY", e.target.value)} 
+                className="modern-input" 
+                placeholder="Optional OpenRouter key (sk-or-...)" 
+              />
+              <span className="text-[10px] text-zinc-500">Unified fallback router across 100+ open & frontier models.</span>
+            </div>
+          </div>
+        </div>
+
+        {/* FrugalGPT Local-First & Credit Guard */}
+        <div className="glass-card p-6 md:p-8 space-y-6 border-[#66fcf1]/20">
+          <div className="flex items-center gap-3 pb-4 border-b border-white/10">
+            <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <Gauge className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-white tracking-wider uppercase">Local-First &amp; API Credit Guard (v3.0)</h2>
+              <p className="text-xs text-zinc-400">Run virtually free using local Ollama models, SQLite prompt caching, and a hard cloud USD cap.</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="p-4 rounded-xl bg-black/40 border border-white/10">
+              <ToggleSwitch
+                checked={Boolean(config.LOCAL_FIRST_MODE)}
+                onChange={(v) => updateConfig("LOCAL_FIRST_MODE", v)}
+                label="Local-First Cascade (Ollama First)"
+              />
+              <p className="text-[11px] text-zinc-500 mt-2">Routes text &amp; agent tasks to free local Ollama first; escalates to cloud only on failure or vision.</p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-black/40 border border-white/10">
+              <ToggleSwitch
+                checked={config.ENABLE_LLM_CACHE !== false}
+                onChange={(v) => updateConfig("ENABLE_LLM_CACHE", v)}
+                label="SQLite Response Cache ($0 Repeat Hits)"
+              />
+              <p className="text-[11px] text-zinc-500 mt-2">Caches identical prompts locally for 24h so retries and re-renders never spend extra credits.</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">API Budget Cap ($ USD)</label>
+              <input
+                type="number"
+                step="0.05"
+                min="0"
+                value={typeof config.API_BUDGET_CAP_USD === "number" || typeof config.API_BUDGET_CAP_USD === "string" ? config.API_BUDGET_CAP_USD : ""}
+                onChange={e => updateConfig("API_BUDGET_CAP_USD", e.target.value === "" ? "" : parseFloat(e.target.value))}
+                className="modern-input"
+                placeholder="e.g. 0.50 (blank = off)"
+              />
+              <span className="text-[10px] text-zinc-500">Auto-switches to local Ollama once reached.</span>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Ollama Base URL</label>
+              <input
+                type="text"
+                value={String(config.OLLAMA_BASE_URL || "http://localhost:11434")}
+                onChange={e => updateConfig("OLLAMA_BASE_URL", e.target.value)}
+                className="modern-input"
+                placeholder="http://localhost:11434"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Ollama Local Model</label>
+              <input
+                type="text"
+                value={String(config.OLLAMA_MODEL || "llama3")}
+                onChange={e => updateConfig("OLLAMA_MODEL", e.target.value)}
+                className="modern-input"
+                placeholder="qwen2.5:7b or llama3"
+              />
+            </div>
           </div>
         </div>
 
@@ -215,7 +309,7 @@ export default function SettingsPage() {
             disabled={contextStatus === "saving"}
             className="btn-primary !w-auto px-8 py-3.5 text-sm font-black shadow-[0_0_25px_rgba(102,252,241,0.35)]"
           >
-            <Save className="h-4 w-4 stroke-[2.5]" /> Save All Settings
+            <Save className="h-4 w-4 stroke-[2.5]" /> Save Configuration
           </button>
         </div>
       </form>

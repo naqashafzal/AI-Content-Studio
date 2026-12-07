@@ -211,8 +211,8 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
         <p className="text-zinc-400 mt-1">Configure and launch high-retention video generation.</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-5 space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8">
+        <div className="lg:col-span-6 space-y-6">
           <form onSubmit={handleGenerate} className="space-y-6">
             
             <div className="glass-card p-6 space-y-6">
@@ -234,14 +234,14 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
                         key={preset.id}
                         type="button"
                         onClick={() => handlePreset(preset.id)}
-                        className={`flex flex-col items-center justify-center gap-2 p-3 rounded-xl border transition-all ${
+                        className={`flex flex-col items-center justify-center gap-2 px-3 py-3.5 rounded-xl border transition-all ${
                           quickPreset === preset.id 
                             ? "bg-[#66fcf1]/10 border-[#66fcf1] text-[#66fcf1]" 
                             : "bg-black/50 border-white/5 text-zinc-400 hover:bg-white/5 hover:text-white"
                         }`}
                       >
-                        <preset.icon className="h-5 w-5" />
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-center">{preset.id}</span>
+                        <preset.icon className="h-5 w-5 shrink-0" />
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-center leading-tight">{preset.id}</span>
                       </button>
                     ))}
                   </div>
@@ -262,30 +262,30 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
               </div>
             </div>
 
-            <div className="glass-card p-6 space-y-6">
-              <h3 className="text-xs font-bold text-white tracking-widest uppercase border-b border-white/10 pb-3 mb-4">Style & Persona</h3>
-              <div className="grid grid-cols-2 gap-4">
+            <div className="glass-card p-6 space-y-5">
+              <h3 className="text-xs font-bold text-white tracking-widest uppercase border-b border-white/10 pb-3 mb-2">Style & Persona</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Content Style</label>
+                  <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider">Content Style</label>
                   <select value={contentStyle} onChange={e => setContentStyle(e.target.value)} className="modern-select">
                     {["Podcast", "Documentary", "Story", "Viral Video", "Product Ad"].map(s => <option key={s} value={s} className="bg-black">{s}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Visual Style</label>
+                  <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider">Visual Style</label>
                   <select value={style} onChange={e => setStyle(e.target.value)} className="modern-select">
                     {["Cinematic Documentary", "TikTok Viral", "Sci-Fi / Futuristic", "Cyberpunk / Neon"].map(s => <option key={s} value={s} className="bg-black">{s}</option>)}
                   </select>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Audio Engine</label>
+                  <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider">Audio Engine</label>
                   <TabSelect options={["Gemini API", "WaveSpeed AI"]} value={audioEngine} onChange={setAudioEngine} />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Voice</label>
+                  <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider">Voice</label>
                   {audioEngine === "Gemini API" ? (
                     <TabSelect options={["Kore", "Fenrir", "Charon", "Aoede", "Puck"]} value={voice} onChange={setVoice} />
                   ) : (
@@ -294,14 +294,14 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Aspect Ratio</label>
+                  <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider">Aspect Ratio</label>
                   <TabSelect options={["16:9", "9:16", "1:1"]} value={aspectRatio} onChange={setAspectRatio} />
                 </div>
                 {bgMode === "AI Video" && (
                   <div>
-                    <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Video Engine</label>
+                    <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider">Video Engine</label>
                     <select value={videoEngine} onChange={e => setVideoEngine(e.target.value)} className="modern-select">
                       {["WaveSpeed AI", "Vertex AI (Veo)"].map(s => <option key={s} value={s} className="bg-black">{s}</option>)}
                     </select>
@@ -309,13 +309,13 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Background Mode</label>
+                  <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider">Background Mode</label>
                   <TabSelect options={["AI Video", "Stock Video (Pixabay)"]} value={bgMode} onChange={setBgMode} />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Video Length</label>
+                  <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider">Video Length</label>
                   <select value={scriptLength} onChange={e => setScriptLength(e.target.value)} className="modern-select">
                     {["Micro (< 1 minute)", "Short (~2 minutes)", "Medium (~5 minutes)", "Long (~10 minutes)"].map(s => <option key={s} value={s} className="bg-black">{s}</option>)}
                   </select>
@@ -325,7 +325,7 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
 
             <div className="glass-card p-6">
               <h3 className="text-xs font-bold text-white tracking-widest uppercase border-b border-white/10 pb-3 mb-6">Advanced Options</h3>
-              <div className="grid grid-cols-2 gap-y-6 gap-x-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-5 gap-x-4">
                 <ToggleSwitch checked={omnichannel} onChange={setOmnichannel} label="Omnichannel" />
                 <ToggleSwitch checked={bgMusic} onChange={setBgMusic} label="Background Music" />
                 <ToggleSwitch checked={autoCaptions} onChange={setAutoCaptions} label="Auto Captions" />
@@ -347,7 +347,7 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
           </form>
         </div>
 
-        <div className="lg:col-span-7 space-y-6">
+        <div className="lg:col-span-6 space-y-6">
           <div className="glass-card p-6 min-h-[500px] flex flex-col justify-between">
             <h2 className="text-xs font-bold text-white uppercase tracking-widest border-b border-white/10 pb-3 flex items-center justify-between">
               Live Monitor

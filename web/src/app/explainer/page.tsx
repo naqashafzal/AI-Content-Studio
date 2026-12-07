@@ -123,7 +123,7 @@ export default function ExplainerModePage() {
   };
 
   return (
-    <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500 flex flex-col h-[calc(100vh-6rem)]">
+    <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500 flex flex-col min-h-[calc(100vh-6rem)] pb-12">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
           <Clapperboard className="h-8 w-8 text-[#fca311]" /> Movie Explainer
@@ -131,7 +131,7 @@ export default function ExplainerModePage() {
         <p className="text-zinc-400 mt-1">Upload a full movie and let the AI script, cut, and narrate an explainer video automatically.</p>
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 overflow-hidden">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8">
         
         {/* Left Side: Input & Progress */}
         <div className="lg:col-span-5 flex flex-col space-y-6">
