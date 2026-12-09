@@ -3,6 +3,7 @@
   <h3><strong>The Ultimate Open-Source, Local-First Autonomous AI Video Generator, Viral Shorts Clipper, AI Director &amp; Content Intelligence Platform</strong></h3>
   <p><em>Replace OpusClip, Descript, InVideo AI, VidIQ, and CapCut Pro with one self-hosted, privacy-first, multi-agent creative studio — engineered to run virtually free on local hardware with FrugalGPT credit-guard routing.</em></p>
 
+  [![Watch 11-Min Tutorial](https://img.shields.io/badge/Watch_Full_Tutorial-11_Min_Masterclass-FF0000?style=for-the-badge&logo=youtube)](https://youtu.be/h1srp5Txm4M)
   [![YouTube](https://img.shields.io/badge/Subscribe_on-YouTube-FF0000?style=for-the-badge&logo=youtube)](https://www.youtube.com/@naqashai)
   [![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/naqash)
   [![Patreon](https://img.shields.io/badge/Support_on-Patreon-f96854?style=for-the-badge&logo=patreon)](https://www.patreon.com/c/naqashafzal)
@@ -19,6 +20,7 @@
 
 ## 🧭 Quick Navigation
 
+- [Full Video Tutorial & Feature Walkthrough (11 Min)](#-full-video-tutorial--complete-feature-walkthrough-11-min)
 - [Why AI Content Studio Pro v3.0?](#-why-ai-content-studio-pro-v30)
 - [Studio Showcase (Screenshots)](#-studio-showcase-cinema-obsidian-pro-ui)
 - [How It Works (Architecture & Autonomous Pipeline)](#-how-the-entire-app-works-architecture--flow)
@@ -33,6 +35,36 @@
 - [Testing, Security & Production Deployment](#-testing-security--production-deployment)
 - [Frequently Asked Questions (FAQ)](#-frequently-asked-questions-faq)
 - [Troubleshooting & Support](#-troubleshooting)
+
+---
+
+## 🎥 Full Video Tutorial & Complete Feature Walkthrough (11 Min)
+
+Watch the complete step-by-step walkthrough — starting from **downloading on GitHub and installing locally in 3 minutes** all the way through **live demos of all 15 AI workspaces**:
+
+<div align="center">
+  <a href="https://youtu.be/h1srp5Txm4M" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.youtube.com/vi/h1srp5Txm4M/maxresdefault.jpg" alt="Watch AI Content Studio Pro v3.0 Complete 11-Minute Installation & Feature Walkthrough on YouTube" width="90%" />
+  </a>
+  <br />
+  <br />
+  <a href="https://youtu.be/h1srp5Txm4M" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.shields.io/badge/▶_WATCH_ON_YOUTUBE-AI_Content_Studio_Pro_v3.0_Masterclass_(11:28)-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch on YouTube" />
+  </a>
+</div>
+
+<br />
+
+| Timestamp | Chapter | What's Covered Live |
+| :--- | :--- | :--- |
+| [**0:00**](https://youtu.be/h1srp5Txm4M?t=0) | **1. GitHub Download & Complete Install** | Cloning from GitHub (`<> Code` / ZIP), `.venv`, `requirements.txt` + `edge-tts`, `npm ci`, and 1-click `start.bat` |
+| [**2:45**](https://youtu.be/h1srp5Txm4M?t=165) | **2. Studio Command Center** | Live `localhost:3000` launch, render telemetry, active queue, and all 15 Production Suites |
+| [**3:34**](https://youtu.be/h1srp5Txm4M?t=214) | **3. Zero-Cost Local-First & Diagnostics** | Free-tier API setup, live 12-engine *Test All Connections*, Ollama Cascade, 24h Cache, USD Cap & Brand Kit |
+| [**5:01**](https://youtu.be/h1srp5Txm4M?t=301) | **4. AI Intelligence Hub & Bot Bridge** | Live breakout trend scan, Viral Outlier Radar, Thumbnail Lab, 10-platform Repurposing & 1-click MCP Bot Bridge |
+| [**6:25**](https://youtu.be/h1srp5Txm4M?t=385) | **5. Retention Lab & Continuity Vault** | Live 5-persona audience drop-off simulation, 1-click Hook Auto-Fix & persistent Series Continuity Bibles |
+| [**7:25**](https://youtu.be/h1srp5Txm4M?t=445) | **6. Global Multilingual Dubbing Studio** | Cultural script adaptation & `$0` neural voiceovers across 8 languages (Urdu, Arabic, Spanish, Hindi & more) |
+| [**8:03**](https://youtu.be/h1srp5Txm4M?t=483) | **7. Core Production Workspaces** | Quick Creator, Autonomous AI Director, Git-Style Timeline Branching, VideoFX Flow, Magic Clipper 3.0 & Auto-Pilot |
+| [**10:25**](https://youtu.be/h1srp5Txm4M?t=625) | **8. History, GPU Utilities & Publish SEO** | Project History, FFmpeg GPU Media Utilities, YouTube/Shorts SEO & Chapter Export Packs |
 
 ---
 
