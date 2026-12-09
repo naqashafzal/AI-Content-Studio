@@ -46,10 +46,19 @@ class TimelineTrack(BaseModel):
 class ProjectTimeline(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
     name: str = "Untitled Project"
+    branch: str = "main"
+    parent_branch_id: Optional[str] = None
     fps: float = 30.0
     aspect_ratio: str = "9:16"
     duration: float = 0.0
     tracks: List[TimelineTrack] = []
+
+
+class TimelineSuggestion(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
+    operation: Dict[str, Any]
+    description: str
+    status: str = "pending"  # pending | accepted | rejected
 
 
 def create_default_multitrack_timeline(duration: float = 45.0, aspect_ratio: str = "9:16") -> ProjectTimeline:
@@ -309,3 +318,52 @@ Return JSON ONLY:
         "previous_timeline": previous_snapshot,
         "updated_timeline": timeline.model_dump(),
     }
+
+
+def _describe_operation(op: Dict[str, Any]) -> str:
+    t = str(op.get("op", "")).lower()
+    if t == "remove_pauses":
+        return f"Tighten silent pauses > {op.get('max_gap_sec', 0.4)}s"
+    if t == "set_speed":
+        return f"Set dialogue pacing speed to {float(op.get('factor', 1.15)):.2f}x"
+    if t == "set_track_volume":
+        return f"Set '{op.get('track_type', 'music')}' volume to {int(float(op.get('volume', 0.08)) * 100)}%"
+    if t == "toggle_track_visibility":
+        return f"Turn '{op.get('track_type', 'subtitles')}' {'ON' if op.get('visible', True) else 'OFF'}"
+    if t == "add_broll":
+        return f"Insert B-roll '{op.get('subject', 'overlay')}' at {op.get('start_time', 2.0)}s"
+    if t == "set_zoom":
+        return f"Apply {float(op.get('zoom_scale', 1.15)):.2f}x punch-in zoom"
+    if t == "trim_intro":
+        return f"Trim {float(op.get('seconds', 2.0)):.1f}s from opening intro"
+    return f"Apply {t or 'edit'}"
+
+
+def propose_ai_suggestions(timeline: ProjectTimeline, user_command: str) -> Dict[str, Any]:
+    """
+    Non-destructive Git-style AI Suggestion Track:
+    Compiles natural-language command into pending suggestions WITHOUT mutating the main timeline.
+    """
+    # Reuse compiler on a throwaway copy so main timeline stays 100% untouched
+    preview = ProjectTimeline(**timeline.model_dump())
+    compiled = process_conversational_ai_edit(preview, user_command)
+    suggestions = [
+        TimelineSuggestion(operation=op, description=_describe_operation(op)).model_dump()
+        for op in compiled.get("operations_applied", [])
+    ]
+    return {
+        "success": True,
+        "engine": compiled.get("engine", "heuristic"),
+        "branch": timeline.branch,
+        "suggestions": suggestions,
+        "preview_duration": compiled["updated_timeline"]["duration"],
+    }
+
+
+def create_timeline_branch(timeline: ProjectTimeline, branch_name: str) -> ProjectTimeline:
+    """Clones the timeline into an isolated Git-style edit branch."""
+    cloned = ProjectTimeline(**timeline.model_dump())
+    cloned.parent_branch_id = timeline.id
+    cloned.id = str(uuid.uuid4())[:8]
+    cloned.branch = re.sub(r"[^a-zA-Z0-9_\-/]", "-", branch_name.strip() or "ai-experiment")[:32]
+    return cloned

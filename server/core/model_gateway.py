@@ -40,6 +40,7 @@ MODEL_PRICING_USD_PER_1M: Dict[str, tuple[float, float]] = {
     "gpt-4o-mini": (0.15, 0.60),
     "claude-3-5-sonnet-20241022": (3.00, 15.00),
     "claude-3-5-haiku-20241022": (0.80, 4.00),
+    "llama-3.3-70b-versatile": (0.0, 0.0),
     "meta-llama/llama-3.3-70b-instruct": (0.20, 0.60),
     "local": (0.0, 0.0),
 }
@@ -420,6 +421,7 @@ class ModelGateway:
 
     def _init_providers(self):
         gemini_key = self.config.get("GEMINI_API_KEY", "")
+        groq_key = self.config.get("GROQ_API_KEY", "")
         openai_key = self.config.get("OPENAI_API_KEY", "")
         anthropic_key = self.config.get("ANTHROPIC_API_KEY", "")
         openrouter_key = self.config.get("OPENROUTER_API_KEY", "")
@@ -432,6 +434,12 @@ class ModelGateway:
                 gemini_key,
                 model_name=self.config.get("GEMINI_MODEL", "gemini-2.5-flash"),
                 reasoning_model=self.config.get("GEMINI_REASONING_MODEL", "gemini-2.5-pro"),
+            ),
+            "groq": OpenAICompatibleProvider(
+                api_key=groq_key,
+                base_url="https://api.groq.com/openai/v1",
+                model_name=self.config.get("GROQ_MODEL", "llama-3.3-70b-versatile"),
+                provider_label="Groq (Free Fast)",
             ),
             "anthropic": AnthropicProvider(
                 anthropic_key,
@@ -464,31 +472,30 @@ class ModelGateway:
         local_first = bool(self.config.get("LOCAL_FIRST_MODE", False))
 
         # FrugalGPT / RouteLLM Local-First Mode:
-        # Routine & text tasks try free local Ollama FIRST and escalate to cloud only on failure.
+        # Routine & text tasks try free local Ollama FIRST, then free-tier Gemini/Groq, then pro cloud.
         if local_first and tier != "multimodal":
-            return ["ollama", "gemini", "wavespeed", "openai", "openrouter", "anthropic"]
+            return ["ollama", "gemini", "groq", "openrouter", "wavespeed", "openai", "anthropic"]
 
-        # Task-aware routing:
-        # - Grounded & multimodal tasks strongly prefer Gemini first (native Search Grounding & Vision)
-        # - Creative & reasoning tasks prefer Claude/Gemini/OpenAI when configured
         if tier in ("grounded", "multimodal"):
-            return ["gemini", "openrouter", "openai", "anthropic", "wavespeed", "ollama"]
+            return ["gemini", "groq", "openrouter", "openai", "anthropic", "wavespeed", "ollama"]
         if tier in ("creative", "reasoning"):
             if "anthropic" in engine_pref or "claude" in engine_pref:
-                return ["anthropic", "gemini", "openai", "openrouter", "wavespeed", "ollama"]
+                return ["anthropic", "gemini", "groq", "openai", "openrouter", "wavespeed", "ollama"]
             if "openai" in engine_pref:
-                return ["openai", "anthropic", "gemini", "openrouter", "wavespeed", "ollama"]
-            return ["gemini", "anthropic", "openai", "openrouter", "wavespeed", "ollama"]
+                return ["openai", "anthropic", "gemini", "groq", "openrouter", "wavespeed", "ollama"]
+            return ["gemini", "groq", "anthropic", "openai", "openrouter", "wavespeed", "ollama"]
 
+        if "groq" in engine_pref:
+            return ["groq", "gemini", "openrouter", "wavespeed", "openai", "anthropic", "ollama"]
         if "gemini" in engine_pref:
-            return ["gemini", "wavespeed", "openai", "openrouter", "anthropic", "ollama"]
+            return ["gemini", "groq", "wavespeed", "openai", "openrouter", "anthropic", "ollama"]
         elif "wavespeed" in engine_pref:
-            return ["wavespeed", "gemini", "openai", "openrouter", "anthropic", "ollama"]
+            return ["wavespeed", "gemini", "groq", "openai", "openrouter", "anthropic", "ollama"]
         elif "anthropic" in engine_pref or "claude" in engine_pref:
-            return ["anthropic", "gemini", "openai", "openrouter", "wavespeed", "ollama"]
+            return ["anthropic", "gemini", "groq", "openai", "openrouter", "wavespeed", "ollama"]
         elif "ollama" in engine_pref or "local" in engine_pref:
-            return ["ollama", "gemini", "wavespeed", "openai", "openrouter", "anthropic"]
-        return ["openai", "gemini", "openrouter", "anthropic", "wavespeed", "ollama"]
+            return ["ollama", "groq", "gemini", "wavespeed", "openai", "openrouter", "anthropic"]
+        return ["openai", "gemini", "groq", "openrouter", "anthropic", "wavespeed", "ollama"]
 
     def _current_spend_usd(self) -> float:
         with self._lock:
@@ -561,6 +568,43 @@ class ModelGateway:
             self._usage_log.clear()
             self._cache_hits = 0
             self._estimated_savings_usd = 0.0
+
+    def test_all_connections(self) -> Dict[str, Any]:
+        """Runs a fast, non-destructive health check across local & cloud studio engines."""
+        import importlib.util
+        from server.core.media_accel import detect_best_h264_encoder
+
+        self.refresh_config()
+        cfg = self.config
+        ollama_ok = self.providers["ollama"].is_available() if "ollama" in self.providers else False
+        edge_tts_ok = bool(importlib.util.find_spec("edge_tts"))
+        faster_whisper_ok = bool(importlib.util.find_spec("faster_whisper"))
+        whisper_ok = bool(importlib.util.find_spec("whisper"))
+        encoder = detect_best_h264_encoder()
+
+        checks = [
+            {"id": "ollama", "name": "Ollama (Local LLM)", "tier": "free_local", "ready": ollama_ok, "detail": cfg.get("OLLAMA_MODEL", "llama3") if ollama_ok else "Not running on :11434"},
+            {"id": "edge_tts", "name": "Edge-TTS Neural Voice", "tier": "free_local", "ready": edge_tts_ok, "detail": "40+ neural voices ($0)" if edge_tts_ok else "Install edge-tts"},
+            {"id": "whisper", "name": "Local Whisper ASR", "tier": "free_local", "ready": faster_whisper_ok or whisper_ok, "detail": "faster-whisper" if faster_whisper_ok else ("openai-whisper" if whisper_ok else "Not installed")},
+            {"id": "ffmpeg_gpu", "name": "FFmpeg Encoder", "tier": "free_local", "ready": True, "detail": encoder},
+            {"id": "gemini", "name": "Google Gemini API", "tier": "free_cloud", "ready": bool(cfg.get("GEMINI_API_KEY")), "detail": cfg.get("GEMINI_MODEL", "gemini-2.5-flash") if cfg.get("GEMINI_API_KEY") else "Add free AI Studio key"},
+            {"id": "groq", "name": "Groq Fast LLM", "tier": "free_cloud", "ready": bool(cfg.get("GROQ_API_KEY")), "detail": cfg.get("GROQ_MODEL", "llama-3.3-70b-versatile") if cfg.get("GROQ_API_KEY") else "Add free Groq key"},
+            {"id": "pexels", "name": "Pexels Stock HD", "tier": "free_cloud", "ready": bool(cfg.get("PEXELS_API_KEY")), "detail": "Free 1080p/9:16 B-roll" if cfg.get("PEXELS_API_KEY") else "Add free Pexels key"},
+            {"id": "pixabay", "name": "Pixabay Stock", "tier": "free_cloud", "ready": bool(cfg.get("PIXABAY_API_KEY")), "detail": "Free stock B-roll" if cfg.get("PIXABAY_API_KEY") else "Add free Pixabay key"},
+            {"id": "tavily", "name": "Tavily Deep Search", "tier": "free_cloud", "ready": bool(cfg.get("TAVILY_API_KEY")), "detail": "1,000 free AI searches/mo" if cfg.get("TAVILY_API_KEY") else "Fallback: Free RSS/Wiki/HN"},
+            {"id": "fal", "name": "fal.ai Cinema Hub", "tier": "pro_cloud", "ready": bool(cfg.get("FAL_API_KEY")), "detail": "Wan 3.0 / Seedance / Kling / Flux" if cfg.get("FAL_API_KEY") else "Optional pro video/image key"},
+            {"id": "wavespeed", "name": "WaveSpeed AI", "tier": "pro_cloud", "ready": bool(cfg.get("WAVESPEED_API_KEY") or cfg.get("WAVESPEED_AI_KEY")), "detail": "Configured" if (cfg.get("WAVESPEED_API_KEY") or cfg.get("WAVESPEED_AI_KEY")) else "Optional pro key"},
+            {"id": "openrouter", "name": "OpenRouter", "tier": "pro_cloud", "ready": bool(cfg.get("OPENROUTER_API_KEY")), "detail": "Configured" if cfg.get("OPENROUTER_API_KEY") else "Optional multi-model router"},
+        ]
+        ready_count = sum(1 for c in checks if c["ready"])
+        return {
+            "ready_count": ready_count,
+            "total_count": len(checks),
+            "checks": checks,
+            "local_first_mode": bool(cfg.get("LOCAL_FIRST_MODE", False)),
+            "cache_enabled": cfg.get("ENABLE_LLM_CACHE", True) is not False,
+            "budget_cap_usd": self._budget_cap_usd(),
+        }
 
     def generate(self, prompt: str, system_prompt: Optional[str] = None, task: str = "general", **kwargs) -> str:
         self.refresh_config()

@@ -131,6 +131,19 @@ class ContentCampaign(Base):
     created_at = Column(DateTime, default=func.now())
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
 
+class SeriesBibleRecord(Base):
+    __tablename__ = "series_bibles"
+
+    id = Column(String, primary_key=True, index=True)
+    name = Column(String, unique=True, nullable=False)
+    niche = Column(String, default="General")
+    visual_mood = Column(String, default="Cinema Obsidian Documentary")
+    color_palette_json = Column(Text, default='["#66fcf1", "#38bdf8", "#07080c"]')
+    characters_json = Column(Text, default="[]")
+    guardrails_json = Column(Text, default="{}")
+    created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
 # Create all tables cleanly
 Base.metadata.create_all(bind=engine)
 os.chmod(database_path, 0o600)

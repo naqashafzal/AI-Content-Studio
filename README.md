@@ -22,7 +22,7 @@
 - [Why AI Content Studio Pro v3.0?](#-why-ai-content-studio-pro-v30)
 - [Studio Showcase (Screenshots)](#-studio-showcase-cinema-obsidian-pro-ui)
 - [How It Works (Architecture & Autonomous Pipeline)](#-how-the-entire-app-works-architecture--flow)
-- [Complete Feature Encyclopedia (All 12 Workspaces)](#-complete-feature-encyclopedia-all-12-studio-workspaces)
+- [Complete Feature Encyclopedia (All 15 Workspaces)](#-complete-feature-encyclopedia-all-15-studio-workspaces)
 - [FrugalGPT Local-First Engine & Zero-Cost API Stack](#-frugalgpt-local-first-engine--zero-cost-api-stack)
 - [Research-Backed AI Architecture](#-research-backed-ai-engineering)
 - [Comparison vs. Paid SaaS Platforms](#-comparison-ai-content-studio-v30-vs-paid-saas-tools)
@@ -44,7 +44,7 @@ Most AI video tools lock creators into expensive monthly subscriptions, watermar
 2. **Supervisory Multi-Agent Direction** — Specialized AI agents (`StrategyAgent`, `TrendDiscoveryAgent`, `ResearchAgent`, `CreativeDirectorAgent`, `QualityAssuranceAgent`, `PackagingAgent`, `LearningAgent`) that plan, critique, and self-heal scripts before a single frame is rendered.
 3. **Closed-Loop Channel Performance Brain** — Learns from your real YouTube/TikTok views, CTR, and retention snapshots so every new video automatically adapts to what wins for *your* audience.
 4. **FrugalGPT Local-First & Zero-Waste Credit Guard** — Runs locally via **Ollama**, **Edge-TTS**, **Whisper / faster-whisper**, and **GPU FFmpeg** for **`$0/month`**, backed by a **24-hour SQLite Response Cache** and a **hard USD API budget cap** whenever you opt into cloud models.
-5. **Cinema-Grade Editing & Repurposing** — Multimodal **Magic AI Clipper 3.0**, **Semantic Director Mode**, **OpenCV Style Cloner**, **Nonlinear AI Timeline Co-Editor with Undo**, **EBU R128 `-14 LUFS` Broadcast Audio Mastering**, **Urdu & Roman Urdu Phonetic TTS**, and a **1-to-10 Omnichannel Content Factory**.
+5. **Cinema-Grade Editing, Continuity & Global Scale** — Multimodal **Magic AI Clipper 3.0**, **Pre-Publish 5-Persona Audience Retention Lab**, **1-Click Global Multilingual Dubbing (8 Languages + $0 Neural Audio)**, **Series Continuity Vault & Director Guardrails**, **Git-Style Timeline Branching & Non-Destructive AI Suggestion Track**, **Programmable 1080p Motion Graphics Cards**, **Viral Outlier Radar**, **OpenCV Style Cloner**, **EBU R128 `-14 LUFS` Mastering**, and **Urdu/Roman Urdu Phonetic TTS**.
 
 ---
 
@@ -151,7 +151,7 @@ flowchart TD
 
 ---
 
-## 🔥 Complete Feature Encyclopedia (All 12 Studio Workspaces)
+## 🔥 Complete Feature Encyclopedia (All 15 Studio Workspaces)
 
 ### 1. 🧠 AI Intelligence Hub v3 (`/studio/agent`)
 * **Live Grounded Trend Scanner:** Discovers breakout topics by niche & region with relevance, velocity, competition, and opportunity scores backed by live URLs.
@@ -160,6 +160,17 @@ flowchart TD
 * **1-to-10 Omnichannel Content Factory:** Paste any script to generate YouTube chapters, 3-second TikTok/Shorts hooks, a multi-tweet X thread, a LinkedIn authority post, a newsletter summary, and an Instagram caption—with 1-click copy.
 * **Channel Performance Brain:** Log views, CTR, and retention from published videos to continuously train your studio's long-term creative memory.
 * **Live Telemetry & MCP Tool Explorer:** Real-time visibility into configured providers, active GPU hardware encoder, SQLite cache hits, token/USD spend, and all 7 registered MCP tools.
+* **Viral Outlier Radar & Programmable Motion Graphics Cards:** Surfaces breakout stories scored by engagement velocity (`/api/intelligence/outliers`) and auto-extracts stats/callouts into transparent 1080p Cinema Obsidian PNG overlay cards (`/api/intelligence/motion-cards`) ready for FFmpeg compositing.
+
+### 1B. 📈 Audience Retention Lab (`/retention`)
+* **Pre-Publish 5-Persona Synthetic Audience (`retention_simulator.py`):** Simulates 5 realistic viewers (*Busy Scroller, Skeptical Fact-Checker, Niche Enthusiast, Visual & Pacing Critic, Story & Payoff Viewer*) before rendering, generating an interactive **SVG Retention Curve**, 3-second hold %, average view %, and exact swipe-away timestamps.
+* **1-Click Auto-Fix Script Doctor:** Automatically rewrites weak openings and pacing drag into a tighter script with estimated retention lift (`Apply & Re-Test` / `Copy`).
+
+### 1C. 🌍 Global Dubbing & Localization Studio (`/localize`)
+* **10× Global Audience Multiplier (`localization_engine.py`):** Culturally adapts any script (idioms, native CTR title, 2–3 word thumbnail overlay, SEO description, hashtags) into **Urdu, Hindi, Arabic, Spanish, Portuguese, French, German, and English** (with proper RTL/LTR rendering) and optionally synthesizes **free `$0` neural WAV dubs** via `edge-tts`.
+
+### 1D. 🛡️ Series Continuity Vault & Director Guardrails (`/series`)
+* **Episode-to-Episode Consistency (`series_vault.py`):** Locks recurring character visual descriptions, wardrobes, voice IDs, visual mood, and human storytelling guardrails (min shot duration, max cuts/min, punchline breathing room, custom director rules) in SQLite so Episode 1 and Episode 50 stay 100% consistent.
 
 ### 2. 🎬 Autonomous AI Director & Visual Storyboard (`/director`)
 * **Multi-Scene Storyboard Editor:** Inspect and edit narration, visual prompts, camera framing (`Wide`, `Medium`, `Close-up`, `Punch-in`), B-roll queries, music cues, and SFX cues per scene.
@@ -172,7 +183,7 @@ flowchart TD
 * **Nonlinear Multi-Track Timeline & LLM Co-Editor (`timeline_engine.py`, `TimelineEditor.tsx`):**
   * Playable `9:16` HTML5 `<video>` preview with trim sliders.
   * **Text-Based Ripple Editing:** Delete any sentence from the transcript and the underlying timeline ripples automatically.
-  * **Conversational AI Co-Editor:** Type *"Speed up to 1.2x, remove dead air pauses, and duck music to 8%"* — compiled via LLM into typed, reversible operations (`remove_pauses`, `set_speed`, `set_track_volume`, `toggle_track_visibility`, `add_broll`, `set_zoom`, `trim_intro`) with **1-click Undo**.
+  * **Conversational AI Co-Editor & Git-Style Suggestion Track:** Type *"Speed up to 1.2x, remove dead air pauses, and duck music to 8%"* — compiled via LLM into typed, reversible operations (`remove_pauses`, `set_speed`, `set_track_volume`, `toggle_track_visibility`, `add_broll`, `set_zoom`, `trim_intro`) with **1-click Undo**, non-destructive **AI Suggestion proposals** (`/api/timeline/suggest`), and **Git-style timeline branches** (`/api/timeline/branch`).
 
 ### 4. ⚡ Quick Creator (`/studio`)
 * 1-click vertical & horizontal presets (`Tech News Short`, `Scary Story`, `Motivation / Hustle`, `Historical Deep Dive`, `Product Promo`).
@@ -195,7 +206,7 @@ flowchart TD
 * **Project History:** Full archive of generated podcasts, shorts, and director renders with durable job recovery and 1-click retry for interrupted jobs.
 * **Media Utilities:** Standalone Auto-Captioner (Hormozi & Podcast styles), Aspect Ratio Converter (`16:9` ↔ `9:16` ↔ `1:1`), and Instant Studio TTS Generator.
 * **Publish & Distribution:** Genuine OAuth 2.0 YouTube flow (with single-use SHA-256 CSRF state validation), token storage in SQLite, and ready-to-publish SEO packages.
-* **Settings & APIs:** Masked secret storage (`sk-***`), active engine matrix, Ollama local config, and **FrugalGPT Local-First & API Credit Guard** controls.
+* **Settings & APIs:** Masked secret storage (`sk-***`), 1-click **Engine Health Diagnostics (`Test All Connections`)** across all 12 local & cloud engines, neatly grouped Free-Tier vs Pro Cinema keys, and **FrugalGPT Local-First & API Credit Guard** controls.
 
 ---
 
@@ -205,11 +216,11 @@ AI Content Studio is built so **anyone can run it virtually free (`$0/month`)** 
 
 | Capability | 100% Free / Local ($0, No API Key) | Best Free-Tier Cloud Option | Optional Pro / Paid Upgrade |
 | :--- | :--- | :--- | :--- |
-| **LLM Brain (Scripts, QA, Trends, Timeline)** | **Ollama** (`qwen2.5:7b`, `llama3`, `deepseek-r1`) | **Google Gemini API** (AI Studio free tier — `gemini-2.5-flash`) | Anthropic Claude, OpenAI, OpenRouter, WaveSpeed |
-| **Live Web Research & Trends** | **Built-in Web Grounding** (Google News RSS, Wikipedia, HN) | Gemini Native Google Search Grounding | Serper API |
+| **LLM Brain (Scripts, QA, Trends, Timeline)** | **Ollama** (`qwen2.5:7b`, `llama3`, `deepseek-r1`) | **Google Gemini API** (`gemini-2.5-flash`) &amp; **Groq Free** (`Llama 3.3 70B` @ 300+ tok/s) | Anthropic Claude, OpenAI, OpenRouter, WaveSpeed |
+| **Live Web Research & Trends** | **Built-in Web Grounding** (Google News RSS, Wikipedia, HN) | **Tavily AI Search** (1,000 free/mo) &amp; Gemini Search Grounding | Serper API |
 | **Voiceover (TTS)** | **Edge-TTS** (free neural voices, English + Urdu + 40 langs) &amp; Offline Windows SAPI | Google Gemini TTS (free tier) | WaveSpeed (ElevenLabs) |
 | **Transcription (Word Timestamps)** | **Local Whisper / faster-whisper** (offline CPU/GPU) | — (already 100% free locally) | — |
-| **Visuals & Stock B-Roll** | Cinema Typography Cards + GPU Ken Burns Motion | **Pixabay API** (free stock video) | WaveSpeed (Flux / LTX-Video), Vertex Veo |
+| **Visuals & Stock B-Roll** | Cinema Typography Cards + GPU Ken Burns Motion | **Pexels HD Free** (1080p &amp; 9:16) + **Pixabay Free** | **fal.ai All-in-One** (Wan 3.0, Seedance 2.5, Kling 3.0, Veo 3.1, Flux), WaveSpeed |
 | **Video Encoding & Audio Mastering** | **Local GPU FFmpeg** (`NVENC`/`QSV`/`AMF`/`VideoToolbox`) + EBU R128 `-14 LUFS` | — (already 100% free locally) | — |
 
 ### Credit Protection Controls (`server/core/model_gateway.py`)
@@ -264,10 +275,12 @@ Interactive Swagger docs are live at **`http://localhost:8008/docs`** when runni
 
 | Router Prefix | Capabilities |
 | :--- | :--- |
-| `/api/intelligence/*` | Telemetry, GPU encoder, Grounded Trends, Cited Research, Thumbnail & Packaging Lab, 1-to-10 Omnichannel, Channel Brain snapshots, MCP Tool execution |
+| `/api/intelligence/*` | Telemetry, 1-click Health Check, Grounded Trends, Viral Outliers, Cited Research, Thumbnail Lab, 1-to-10 Omnichannel, Retention Simulator &amp; Auto-Fix, Motion Graphics Cards, Channel Brain, MCP Tools |
+| `/api/localize/*` | 1-click multilingual cultural adaptation (8 languages) &amp; free neural WAV dubbing |
+| `/api/series/*` | Series Continuity Vault CRUD &amp; Director Guardrails prompt builder |
 | `/api/director/*` | Autonomous storyboard planning, scene locking, single-scene regeneration, master rendering, Raw Footage semantic auto-editor |
 | `/api/clipper/*` | YouTube/local video ingestion, multimodal viral clip scoring, selective rendering, WebSocket progress |
-| `/api/timeline/*` | Multi-track timeline creation, transcript ripple editing, LLM Co-Editor typed reversible operations |
+| `/api/timeline/*` | Multi-track timeline creation, transcript ripple editing, LLM Co-Editor, non-destructive AI Suggestion Track (`/suggest`), Git-style branching (`/branch`) |
 | `/api/generate/*` | Quick Creator pipelines, live WebSocket `/ws/{job_id}`, dashboard telemetry stats, project history, media serving |
 | `/api/videofx/*` | Google VideoFX Flow job submission, live browser frame WebSocket streaming, session login |
 | `/api/explainer/*` | Movie & story explainer scripting, cutting, and multilingual narration |

@@ -22,6 +22,10 @@ from server.core.agent_system import (
     PackagingAgent,
     LearningAgent,
 )
+from server.core.retention_simulator import (
+    simulate_audience_retention,
+    apply_retention_fixes,
+)
 from server.core.mcp_gateway import mcp_registry
 
 router = APIRouter()
@@ -69,13 +73,33 @@ class MCPExecuteRequest(BaseModel):
     user_approved: bool = False
 
 
+class RetentionSimulateRequest(BaseModel):
+    topic: str
+    script_text: str
+    platform: str = "YouTube Shorts"
+
+
+class RetentionAutoFixRequest(BaseModel):
+    topic: str
+    script_text: str
+    optimized_hook: str
+    actionable_rewrites: List[str] = []
+    platform: str = "YouTube Shorts"
+
+
 @router.get("/telemetry")
 def get_telemetry():
     """Returns active model providers, task-level token/cost metrics, and hardware encoder status."""
     summary = gateway.get_usage_summary()
     summary["hardware_encoder"] = detect_best_h264_encoder()
-    summary["studio_version"] = "3.0.0"
+    summary["studio_version"] = "3.1.0"
     return summary
+
+
+@router.get("/health-check")
+def run_engine_health_check():
+    """Tests local & cloud studio engines (Ollama, Edge-TTS, Whisper, FFmpeg GPU, Gemini, Groq, Pexels, fal.ai, etc.)."""
+    return gateway.test_all_connections()
 
 
 @router.post("/trends")
@@ -166,3 +190,48 @@ def execute_mcp_tool(req: MCPExecuteRequest):
         user_approved=req.user_approved,
     )
     return res.model_dump()
+
+
+@router.post("/retention/simulate")
+def simulate_retention_endpoint(req: RetentionSimulateRequest):
+    if not req.script_text.strip():
+        raise HTTPException(400, "script_text is required")
+    res = simulate_audience_retention(
+        topic=req.topic.strip() or "Untitled Video",
+        script_text=req.script_text,
+        platform=req.platform,
+    )
+    return res.model_dump()
+
+
+@router.post("/retention/autofix")
+def autofix_retention_endpoint(req: RetentionAutoFixRequest):
+    if not req.script_text.strip():
+        raise HTTPException(400, "script_text is required")
+    return apply_retention_fixes(
+        topic=req.topic.strip() or "Untitled Video",
+        script_text=req.script_text,
+        optimized_hook=req.optimized_hook,
+        actionable_rewrites=req.actionable_rewrites,
+        platform=req.platform,
+    )
+
+
+class MotionCardsRequest(BaseModel):
+    topic: str
+    script_text: str
+    max_cards: int = Field(default=4, ge=1, le=8)
+
+
+@router.post("/motion-cards")
+def create_motion_cards_endpoint(req: MotionCardsRequest):
+    from server.core.motion_graphics import generate_script_motion_pack
+    if not req.script_text.strip():
+        raise HTTPException(400, "script_text is required")
+    return generate_script_motion_pack(req.topic.strip() or "Untitled", req.script_text, max_cards=req.max_cards)
+
+
+@router.get("/outliers")
+def get_viral_outliers(niche: str = "AI", limit: int = 6):
+    from server.core.web_grounding import discover_viral_outliers
+    return discover_viral_outliers(niche=niche, limit=max(1, min(15, limit)))

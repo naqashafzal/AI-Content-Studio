@@ -9,7 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from server.routers import (
     generation, publish, tools, brand, studio,
     campaigns, clipper, director, videofx,
-    explainer, social, style, timeline, intelligence
+    explainer, social, style, timeline, intelligence,
+    localization, series
 )
 from server.core.scheduler import start_scheduler
 from server.core.queue import stop_job
@@ -126,6 +127,8 @@ app.include_router(style.router, prefix="/api/styles", tags=["Style Engine"])
 app.include_router(style.router, prefix="/api/style", tags=["Style Engine"])
 app.include_router(timeline.router, prefix="/api/timeline", tags=["Timeline Editor"])
 app.include_router(intelligence.router, prefix="/api/intelligence", tags=["Intelligence Hub v3"])
+app.include_router(localization.router, prefix="/api/localize", tags=["Global Localization"])
+app.include_router(series.router, prefix="/api/series", tags=["Series Continuity Vault"])
 
 @app.post("/api/cancel/{job_id}")
 def cancel_job_alias(job_id: str):

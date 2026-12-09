@@ -23,6 +23,9 @@ import {
   Brain,
   Menu,
   X,
+  Activity,
+  Globe,
+  Shield,
 } from "lucide-react";
 
 export function Sidebar() {
@@ -48,6 +51,9 @@ export function Sidebar() {
     {
       group: "AI Production",
       items: [
+        { name: "Retention Lab", href: "/retention", icon: Activity, badge: "New" },
+        { name: "Global Dubbing", href: "/localize", icon: Globe, badge: "10x" },
+        { name: "Series Vault", href: "/series", icon: Shield },
         { name: "Magic Clipper", href: "/clipper", icon: Scissors },
         { name: "Movie Explainer", href: "/explainer", icon: Clapperboard },
         { name: "Auto-Pilot Bots", href: "/campaigns", icon: Bot },

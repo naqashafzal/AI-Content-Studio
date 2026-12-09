@@ -216,3 +216,133 @@ def test_local_audio_voice_detection():
     assert _detect_edge_voice("یہ ایک ٹیسٹ ہے") == "ur-PK-AsadNeural"
 
 
+def test_milestone1_groq_stock_media_health_and_secret_masking():
+    from config import SENSITIVE_KEYS
+    from server.core.stock_media import StockMediaEngine
+
+    # Verify all new API keys are protected by secret masking
+    for k in ("GROQ_API_KEY", "PEXELS_API_KEY", "FAL_API_KEY", "TAVILY_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+        assert k in SENSITIVE_KEYS
+
+    # Verify Groq provider registration and routing
+    gw = ModelGateway(config={"TEXT_ENGINE": "Groq", "GROQ_API_KEY": "gsk_test"})
+    assert "groq" in gw.providers
+    assert gw.providers["groq"].is_available() is True
+    assert gw.get_preferred_order("general")[0] == "groq"
+
+    # Verify live health diagnostics payload
+    health = gw.test_all_connections()
+    assert health["total_count"] >= 10
+    ids = {c["id"] for c in health["checks"]}
+    assert {"ollama", "edge_tts", "ffmpeg_gpu", "gemini", "groq", "pexels", "fal", "tavily"}.issubset(ids)
+
+    # Verify StockMediaEngine graceful no-key behavior
+    sm = StockMediaEngine(config={})
+    assert sm.search_pexels_videos("cyberpunk") == []
+    assert sm.generate_fal_image("neon city", "out.png") is False
+
+
+def test_milestone2_retention_simulator_and_autofix():
+    from server.core.retention_simulator import simulate_audience_retention, apply_retention_fixes
+
+    # Force offline deterministic fallback via empty gateway to verify zero-key resilience
+    empty_gw = ModelGateway(config={"ENABLE_LLM_CACHE": False})
+    empty_gw.providers = {}
+    with patch("server.core.retention_simulator.gateway", empty_gw):
+        res = simulate_audience_retention(
+            topic="Quantum AI Chips",
+            script_text="Hey guys, welcome back to the channel! Today we are going to talk about quantum chips and how they work in data centers.",
+            platform="YouTube Shorts",
+        )
+        assert res.engine_used == "heuristic"
+        assert len(res.persona_verdicts) == 5
+        assert len(res.retention_curve) >= 5
+        assert res.predicted_3s_hold_pct < 70  # Weak opener detected
+        assert len(res.optimized_hook) > 10
+
+        fix = apply_retention_fixes(
+            topic=res.topic,
+            script_text="Hey guys, welcome back! Quantum chips are changing AI.",
+            optimized_hook=res.optimized_hook,
+            actionable_rewrites=res.actionable_rewrites,
+        )
+        assert res.optimized_hook in fix["rewritten_script"]
+        assert "Hey guys" not in fix["rewritten_script"]
+        assert fix["estimated_retention_lift_pct"] >= 5
+
+
+def test_milestone3_localization_pack():
+    from server.core.localization_engine import localize_content_pack, SUPPORTED_LANGUAGES
+
+    assert {"ur", "hi", "ar", "es", "en"}.issubset(set(SUPPORTED_LANGUAGES.keys()))
+    empty_gw = ModelGateway(config={"ENABLE_LLM_CACHE": False})
+    empty_gw.providers = {}
+    with patch("server.core.localization_engine.gateway", empty_gw):
+        pack = localize_content_pack(
+            topic="AI Chips",
+            script_text="AI chips are transforming global computing.",
+            target_languages=["ur", "es"],
+            generate_audio=False,
+        )
+        assert pack["count"] == 2
+        codes = [v["lang_code"] for v in pack["variants"]]
+        assert codes == ["ur", "es"]
+        assert pack["variants"][0]["direction"] == "rtl"
+
+
+def test_milestone4_series_continuity_vault():
+    from server.core.series_vault import SeriesBible, CharacterProfile, DirectorGuardrails, save_series_bible, build_continuity_prompt, delete_series_bible
+
+    bible = SeriesBible(
+        name="Test Continuity Series v3",
+        niche="AI Documentary",
+        characters=[CharacterProfile(name="Host Alex", visual_description="Obsidian studio rim light")],
+        guardrails=DirectorGuardrails(min_shot_duration_sec=4.0, max_cuts_per_min=15, custom_rules=["Keep punchlines intact"]),
+    )
+    saved = save_series_bible(bible)
+    prompt_block = build_continuity_prompt(saved["id"])
+    assert "Test Continuity Series v3" in prompt_block
+    assert "Host Alex" in prompt_block
+    assert "Keep punchlines intact" in prompt_block
+    assert delete_series_bible(saved["id"]) is True
+
+
+def test_milestone5_timeline_branching_and_suggestions():
+    from server.core.timeline_engine import propose_ai_suggestions, create_timeline_branch
+
+    tl = create_default_multitrack_timeline(duration=20.0)
+    v_track = next(t for t in tl.tracks if t.track_type == "video")
+    v_track.clips.append(TimelineClip(start_time=0.0, end_time=12.0, duration=12.0))
+
+    # Branching creates an isolated copy linked to parent
+    branched = create_timeline_branch(tl, "ai-fast-cut")
+    assert branched.branch == "ai-fast-cut"
+    assert branched.parent_branch_id == tl.id
+    assert branched.id != tl.id
+
+    # Non-destructive suggestion track must NOT mutate original timeline
+    empty_gw = ModelGateway(config={"ENABLE_LLM_CACHE": False})
+    empty_gw.providers = {}
+    with patch("server.core.timeline_engine.gateway", empty_gw):
+        res = propose_ai_suggestions(tl, "Speed up 1.2x and duck music")
+        assert res["success"] is True
+        assert len(res["suggestions"]) >= 2
+        assert tl.duration == 20.0  # Original untouched!
+
+
+def test_milestone6_motion_graphics_card_rendering(tmp_path):
+    import os
+    from server.core.motion_graphics import extract_motion_callouts, render_motion_graphic_card
+
+    callouts = extract_motion_callouts("Over $4.5 billion was invested in AI chips. That is a 300% jump in 2 years.")
+    assert len(callouts) == 2
+    assert "$4.5" in callouts[0]["stat_value"]
+
+    out_png = str(tmp_path / "stat_card.png")
+    saved = render_motion_graphic_card(callouts[0]["stat_value"], callouts[0]["headline"], callouts[0]["eyebrow"], out_png)
+    assert os.path.exists(saved) and os.path.getsize(saved) > 5000
+
+
+
+
+

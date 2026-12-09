@@ -142,8 +142,38 @@ def fetch_live_trend_signals(niche: str, region: str = "Global", limit: int = 8)
     }
 
 
+def fetch_tavily_search(query: str, limit: int = 5) -> List[Dict[str, str]]:
+    """Optional Tier-1 AI deep web search via Tavily (1,000 free searches/month)."""
+    try:
+        from config import load_config
+        api_key = load_config().get("TAVILY_API_KEY", "")
+        if not api_key:
+            return []
+        res = requests.post(
+            "https://api.tavily.com/search",
+            json={"api_key": api_key, "query": query, "max_results": limit, "search_depth": "basic"},
+            timeout=8,
+        )
+        if res.status_code != 200:
+            return []
+        return [
+            {
+                "title": (r.get("title") or "").strip(),
+                "url": (r.get("url") or "").strip(),
+                "snippet": (r.get("content") or "")[:300].strip(),
+                "source": "Tavily Web",
+            }
+            for r in res.json().get("results", [])[:limit]
+            if r.get("title")
+        ]
+    except Exception as e:
+        logging.debug(f"[WebGrounding] Tavily skipped: {e}")
+        return []
+
+
 def fetch_live_research_context(topic: str) -> Dict[str, Any]:
-    """Gathers real-time news + encyclopedic background for fact-checked scriptwriting."""
+    """Gathers real-time Tavily AI search + news + encyclopedic background for fact-checked scriptwriting."""
+    tavily = fetch_tavily_search(topic, limit=4)
     wiki = fetch_wikipedia_context(topic)
     news = fetch_google_news_rss(topic, limit=6)
     hn = fetch_hackernews_signals(topic, limit=3)
@@ -151,6 +181,9 @@ def fetch_live_research_context(topic: str) -> Dict[str, Any]:
     lines: List[str] = []
     citations: List[Dict[str, str]] = []
 
+    for item in tavily:
+        lines.append(f"[Tavily Web: {item['title']}] ({item['url']})\n{item['snippet']}")
+        citations.append({"title": item["title"], "url": item["url"], "source": "Tavily Web"})
     if wiki:
         lines.append(f"[Wikipedia: {wiki['title']}] ({wiki['url']})\n{wiki['summary']}")
         citations.append({"title": wiki["title"], "url": wiki["url"], "source": "Wikipedia"})
@@ -167,3 +200,39 @@ def fetch_live_research_context(topic: str) -> Dict[str, Any]:
         "citations": citations,
         "context_text": "\n".join(lines) if lines else "No live web sources retrieved; rely on verified domain knowledge.",
     }
+
+
+def discover_viral_outliers(niche: str, limit: int = 6) -> Dict[str, Any]:
+    """
+    Viral Outlier Radar: scores live community & news signals by engagement velocity
+    (points + comments ratio) to surface breakout stories before mainstream saturation.
+    """
+    hn = fetch_hackernews_signals(niche, limit=max(8, limit * 2))
+    news = fetch_google_news_rss(niche, limit=limit)
+    outliers: List[Dict[str, Any]] = []
+
+    for item in hn:
+        pts = int(item.get("points") or 0)
+        comments = int(item.get("comments") or 0)
+        outlier_multiplier = round(max(1.2, min(50.0, (pts + comments * 2.5) / 15.0)), 1)
+        outliers.append({
+            "title": item["title"],
+            "url": item["url"],
+            "source": "HackerNews Breakout",
+            "engagement": f"{pts} pts • {comments} comments",
+            "outlier_score": min(99, int(55 + outlier_multiplier * 1.4)),
+            "outlier_multiplier": f"{outlier_multiplier}x",
+        })
+
+    for item in news[:3]:
+        outliers.append({
+            "title": item["title"],
+            "url": item["url"],
+            "source": item.get("source", "Google News"),
+            "engagement": item.get("published", "Breaking"),
+            "outlier_score": 82,
+            "outlier_multiplier": "5.0x",
+        })
+
+    outliers.sort(key=lambda x: x["outlier_score"], reverse=True)
+    return {"niche": niche, "count": len(outliers[:limit]), "outliers": outliers[:limit]}

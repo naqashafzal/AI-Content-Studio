@@ -260,16 +260,15 @@ class AutonomousStudioOrchestrator:
             has_broll = False
             has_ai_image = False
 
-            # Priority 1: Stock B-Roll video when Pixabay key is configured
-            if pixabay_key:
-                try:
-                    px = PixabayClient(pixabay_key)
-                    has_broll = px.download_video(broll_query, broll_path, is_vertical=False)
-                except Exception:
-                    has_broll = False
+            # Priority 1: Free HD Stock B-Roll (Pexels -> Pixabay)
+            from server.core.stock_media import StockMediaEngine
+            stock_engine = StockMediaEngine(config)
+            has_broll = stock_engine.download_best_broll(broll_query, broll_path, is_vertical=False)
 
-            # Priority 2: AI Keyframe Image Generation (Gemini / WaveSpeed) + Ken Burns camera motion
-            if not has_broll and gemini_key:
+            # Priority 2: AI Keyframe Image Generation (fal.ai Flux -> Gemini Imagen) + Ken Burns camera motion
+            if not has_broll:
+                has_ai_image = stock_engine.generate_fal_image(visual_desc, ai_img_path, aspect_ratio="16:9")
+            if not has_broll and not has_ai_image and gemini_key:
                 try:
                     g_client = GoogleClient(config)
                     if hasattr(g_client, "generate_image"):
