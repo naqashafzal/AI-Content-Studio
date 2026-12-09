@@ -93,67 +93,62 @@ export default function Dashboard() {
   return (
     <div className="max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500 pb-16">
       
-      {/* Hero Showcase Banner */}
-      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#0d131f] via-[#090e17] to-[#0d1624] border border-white/10 p-5 sm:p-8 lg:p-10 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6 shadow-[0_20px_50px_rgba(0,0,0,0.6)]">
-        {/* Glow Effects */}
-        <div className="absolute top-0 right-1/4 -mt-20 w-96 h-96 bg-[#66fcf1] rounded-full blur-[140px] opacity-[0.12] pointer-events-none"></div>
-        <div className="absolute bottom-0 right-0 -mb-24 w-80 h-80 bg-[#38bdf8] rounded-full blur-[120px] opacity-[0.08] pointer-events-none"></div>
-        
-        <div className="relative z-10 max-w-2xl min-w-0">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] sm:text-[11px] font-extrabold tracking-widest uppercase mb-4 shadow-[0_0_15px_rgba(102,252,241,0.2)]">
-            <Sparkles className="h-3.5 w-3.5 fill-[#66fcf1] shrink-0" />
-            <span>AI Content Studio 3.0 Autonomous Engine</span>
+      {/* Minimalist Hero Banner */}
+      <div className="rounded-2xl bg-[#111113] border border-white/[0.08] p-6 sm:p-8 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-6">
+        <div className="max-w-2xl min-w-0">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.09] text-zinc-400 text-[10px] font-mono uppercase tracking-widest mb-3">
+            <Sparkles className="h-3 w-3 text-zinc-300 shrink-0" />
+            <span>Content Studio v3.0</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl xl:text-5xl font-black text-white tracking-tight leading-tight mb-3">
-            {greeting}, <span className="bg-gradient-to-r from-white via-zinc-200 to-zinc-400 bg-clip-text text-transparent">Creator.</span>
+          <h1 className="text-2xl sm:text-4xl font-bold text-white tracking-tight leading-tight mb-2">
+            {greeting}, Creator.
           </h1>
-          <p className="text-zinc-400 text-sm md:text-base leading-relaxed">
-            Autonomous multi-modal video pipelines are operational. You have produced{" "}
-            <span className="text-white font-bold">{stats.total_generated} high-retention videos</span> across{" "}
-            <span className="text-white font-bold">{stats.total_projects} active projects</span>.
+          <p className="text-zinc-400 text-sm leading-relaxed">
+            Autonomous pipelines online — <span className="text-zinc-100 font-medium">{stats.total_generated} videos</span> across{" "}
+            <span className="text-zinc-100 font-medium">{stats.total_projects} projects</span>.
           </p>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-3 w-full xl:w-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 w-full xl:w-auto shrink-0">
           <Link 
             href="/studio" 
-            className="btn-primary !w-full sm:!w-auto px-6 py-3.5 text-sm font-black whitespace-nowrap shadow-[0_0_25px_rgba(102,252,241,0.4)]"
+            className="btn-primary !w-full sm:!w-auto px-5 py-2.5 text-sm whitespace-nowrap"
           >
-            <Plus className="h-4 w-4 stroke-[3] shrink-0" />
-            Launch Creator Studio
+            <Plus className="h-4 w-4 shrink-0" />
+            New Video
           </Link>
           <Link 
             href="/studio/agent" 
-            className="btn-secondary !w-full sm:!w-auto px-5 py-3.5 text-sm font-bold whitespace-nowrap"
+            className="btn-secondary !w-full sm:!w-auto px-4 py-2.5 text-sm whitespace-nowrap"
           >
-            <Sparkles className="h-4 w-4 text-[#66fcf1] shrink-0" />
-            Intelligence Hub v3
+            <Sparkles className="h-4 w-4 text-zinc-400 shrink-0" />
+            Intelligence Hub
           </Link>
         </div>
       </div>
 
       {/* Telemetry Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         {[
-          { label: "Videos Rendered", value: String(stats.total_generated), icon: Video, trend: `${stats.total_projects} Projects`, color: "text-[#66fcf1]" },
-          { label: "Total Render Hours", value: String(stats.render_hours), icon: Clock, trend: `${stats.completed_jobs} Jobs Done`, color: "text-[#38bdf8]" },
-          { label: "Active Queue", value: String(stats.active_jobs), icon: TrendingUp, trend: stats.active_jobs > 0 ? "Rendering Now" : "Queue Ready", color: "text-[#34d399]" },
-          { label: "AI Engines", value: `${stats.configured_providers}/4`, icon: Cpu, trend: stats.configured_providers > 0 ? "Online" : "Needs API Keys", color: "text-[#fca311]" },
+          { label: "Videos Rendered", value: String(stats.total_generated), icon: Video, trend: `${stats.total_projects} Projects` },
+          { label: "Render Hours", value: String(stats.render_hours), icon: Clock, trend: `${stats.completed_jobs} Completed` },
+          { label: "Active Queue", value: String(stats.active_jobs), icon: TrendingUp, trend: stats.active_jobs > 0 ? "Running" : "Idle" },
+          { label: "AI Engines", value: `${stats.configured_providers}/4`, icon: Cpu, trend: stats.configured_providers > 0 ? "Connected" : "Local / Setup" },
         ].map((stat, i) => (
           <div key={i} className="glass-card glass-card-hover p-5 flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
+              <span className="text-[11px] font-medium text-zinc-500 block mb-1">
                 {stat.label}
               </span>
-              <div className="text-2xl font-black text-white tracking-tight">
+              <div className="text-2xl font-bold font-mono text-white tracking-tight">
                 {stat.value}
               </div>
-              <span className="text-[11px] font-semibold text-zinc-500 mt-1 block">
+              <span className="text-[11px] text-zinc-500 mt-1 block">
                 {stat.trend}
               </span>
             </div>
-            <div className={`p-3.5 rounded-2xl bg-white/[0.03] border border-white/5 ${stat.color} shadow-inner`}>
-              <stat.icon className="h-6 w-6" />
+            <div className="p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.07] text-zinc-400">
+              <stat.icon className="h-4 w-4" />
             </div>
           </div>
         ))}
@@ -225,20 +220,18 @@ export default function Dashboard() {
               className="glass-card glass-card-hover p-6 flex flex-col justify-between group cursor-pointer"
             >
               <div>
-                <div className="flex justify-between items-start mb-5">
-                  <div className={`p-3 rounded-2xl bg-gradient-to-br border ${action.accent}`}>
-                    <action.icon className="h-6 w-6" />
+                <div className="flex justify-between items-start mb-4">
+                  <div className="p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-zinc-300 group-hover:text-white transition-colors">
+                    <action.icon className="h-4 w-4" />
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-zinc-400">
+                    <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.07] text-zinc-500">
                       {action.tag}
                     </span>
-                    <div className="h-7 w-7 rounded-full bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-[#66fcf1]/20 transition-all">
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </div>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-zinc-600 group-hover:text-zinc-200 transition-colors" />
                   </div>
                 </div>
-                <h3 className="text-base font-bold text-white mb-1.5 group-hover:text-[#66fcf1] transition-colors">
+                <h3 className="text-sm font-semibold text-zinc-100 mb-1 group-hover:text-white transition-colors">
                   {action.title}
                 </h3>
                 <p className="text-xs text-zinc-400 leading-relaxed">

@@ -235,3 +235,103 @@ def create_motion_cards_endpoint(req: MotionCardsRequest):
 def get_viral_outliers(niche: str = "AI", limit: int = 6):
     from server.core.web_grounding import discover_viral_outliers
     return discover_viral_outliers(niche=niche, limit=max(1, min(15, limit)))
+
+
+class AutopilotRequest(BaseModel):
+    topic: str
+    platform: str = "YouTube Shorts"
+    duration_sec: int = Field(default=45, ge=15, le=180)
+    style: str = "Cinematic Documentary"
+    target_languages: List[str] = []
+    simulate_retention: bool = True
+    generate_motion_cards: bool = True
+    generate_audio: bool = False
+
+
+@router.post("/autopilot")
+def run_bot_autopilot(req: AutopilotRequest):
+    """
+    1-Call Universal Bot Webhook for ChatGPT Actions, Antigravity MCP, Grok, and Muse AI.
+    Executes: Grounded Research -> Storyboard & QA -> 5-Persona Retention Check ->
+    Packaging & Thumbnail Lab -> Optional Motion Cards & Multilingual Localization.
+    """
+    if not req.topic.strip():
+        raise HTTPException(400, "topic is required")
+
+    from server.core.orchestrator import AutonomousStudioOrchestrator
+    from server.core.motion_graphics import generate_script_motion_pack
+    from server.core.localization_engine import localize_content_pack
+
+    topic = req.topic.strip()
+    orch = AutonomousStudioOrchestrator()
+    plan = orch.produce_content_pipeline(
+        topic=topic,
+        duration_sec=req.duration_sec,
+        style=req.style,
+        auto_approve=True,
+    )
+    full_script = " ".join(str(s.get("narration", "")).strip() for s in plan.get("scenes", []) if s.get("narration"))
+
+    retention = (
+        simulate_audience_retention(topic=topic, script_text=full_script or topic, platform=req.platform).model_dump()
+        if req.simulate_retention
+        else None
+    )
+    packaging = PackagingAgent().create_packaging_bundle(
+        topic=topic,
+        script_summary=plan.get("research_summary", ""),
+        platform=req.platform,
+    ).model_dump()
+    motion_cards = (
+        generate_script_motion_pack(topic, full_script or topic, max_cards=3)
+        if req.generate_motion_cards
+        else None
+    )
+    localization = (
+        localize_content_pack(topic, full_script or topic, req.target_languages, generate_audio=req.generate_audio)
+        if req.target_languages
+        else None
+    )
+
+    return {
+        "status": "completed",
+        "topic": topic,
+        "platform": req.platform,
+        "storyboard_plan": plan,
+        "retention_simulation": retention,
+        "packaging": packaging,
+        "motion_cards": motion_cards,
+        "localization": localization,
+    }
+
+
+@router.get("/bot-bridge")
+def get_bot_bridge_configs():
+    """Returns 1-click copy-paste connection configs for Antigravity MCP, ChatGPT Actions, Grok, and Muse AI."""
+    import os
+    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")).replace("\\", "/")
+    mcp_config = {
+        "mcpServers": {
+            "ai-content-studio": {
+                "command": "python",
+                "args": [f"{project_root}/server/mcp_server.py"],
+                "env": {
+                    "STUDIO_API_URL": "http://127.0.0.1:8008",
+                    "STUDIO_API_TOKEN": "<YOUR_STUDIO_API_TOKEN>",
+                },
+            }
+        }
+    }
+    webhook_curl = (
+        'curl -X POST http://127.0.0.1:8008/api/intelligence/autopilot \\\n'
+        '  -H "Content-Type: application/json" \\\n'
+        '  -H "Authorization: Bearer <YOUR_STUDIO_API_TOKEN>" \\\n'
+        '  -d \'{"topic": "Why AI Chips Changed Computing", "platform": "YouTube Shorts", "target_languages": ["ur", "es"]}\''
+    )
+    return {
+        "openapi_schema_url": "http://127.0.0.1:8008/openapi.json",
+        "autopilot_endpoint": "POST http://127.0.0.1:8008/api/intelligence/autopilot",
+        "antigravity_mcp_json": mcp_config,
+        "chatgpt_actions_instructions": "Expose :8008 via Cloudflare Tunnel or ngrok, import /openapi.json in ChatGPT Custom GPT Actions, and set Bearer Auth = STUDIO_API_TOKEN.",
+        "grok_muse_webhook_curl": webhook_curl,
+    }

@@ -27,6 +27,7 @@
 - [Research-Backed AI Architecture](#-research-backed-ai-engineering)
 - [Comparison vs. Paid SaaS Platforms](#-comparison-ai-content-studio-v30-vs-paid-saas-tools)
 - [Creator Use Cases & Workflows](#-creator-use-cases--workflows)
+- [1-Click External Bot Bridge (Antigravity • ChatGPT • Grok • Muse AI)](#-1-click-external-bot-bridge-antigravity--chatgpt--grok--muse-ai)
 - [Complete API & Router Map](#-complete-rest--websocket-api-map)
 - [Installation & 1-Click Launch](#-getting-started)
 - [Testing, Security & Production Deployment](#-testing-security--production-deployment)
@@ -269,13 +270,45 @@ AI Content Studio directly implements principles from modern AI efficiency resea
 
 ---
 
+## 🤖 1-Click External Bot Bridge (Antigravity • ChatGPT • Grok • Muse AI)
+
+Let external AI agents operate AI Content Studio autonomously—copy your exact pre-filled configs right inside **`Intelligence Hub → Models & MCP`** (`GET /api/intelligence/bot-bridge`):
+
+* **Antigravity / Claude Desktop / Cursor (Standard MCP Server):**
+  ```json
+  {
+    "mcpServers": {
+      "ai-content-studio": {
+        "command": "python",
+        "args": ["server/mcp_server.py"],
+        "env": {
+          "STUDIO_API_URL": "http://127.0.0.1:8008",
+          "STUDIO_API_TOKEN": "<YOUR_STUDIO_API_TOKEN>"
+        }
+      }
+    }
+  }
+  ```
+  Exposes 7 native MCP tools (`studio_health_check`, `studio_discover_trends`, `studio_research_topic`, `studio_simulate_retention`, `studio_autopilot_produce`, `studio_localize_pack`, `studio_generate_packaging`).
+* **ChatGPT Custom GPT Actions:** Expose `:8008` via Cloudflare Tunnel or ngrok, import `http://127.0.0.1:8008/openapi.json`, and set Bearer Auth to `STUDIO_API_TOKEN`.
+* **Grok / Muse AI / n8n 1-Call Autopilot Webhook:**
+  ```bash
+  curl -X POST http://127.0.0.1:8008/api/intelligence/autopilot \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer <YOUR_STUDIO_API_TOKEN>" \
+    -d '{"topic": "Why AI Chips Changed Computing", "platform": "YouTube Shorts", "target_languages": ["ur", "es"]}'
+  ```
+  Runs Grounded Research → Storyboard & QA → 5-Persona Retention Check → Thumbnail/Packaging Lab → Motion Cards → Multilingual Localization in a single request.
+
+---
+
 ## 📡 Complete REST & WebSocket API Map
 
 Interactive Swagger docs are live at **`http://localhost:8008/docs`** when running locally.
 
 | Router Prefix | Capabilities |
 | :--- | :--- |
-| `/api/intelligence/*` | Telemetry, 1-click Health Check, Grounded Trends, Viral Outliers, Cited Research, Thumbnail Lab, 1-to-10 Omnichannel, Retention Simulator &amp; Auto-Fix, Motion Graphics Cards, Channel Brain, MCP Tools |
+| `/api/intelligence/*` | Telemetry, 1-click Health Check, 1-call Bot Autopilot (`/autopilot`), Bot Bridge Configs (`/bot-bridge`), Grounded Trends, Viral Outliers, Cited Research, Thumbnail Lab, 1-to-10 Omnichannel, Retention Simulator &amp; Auto-Fix, Motion Graphics Cards, Channel Brain, MCP Tools |
 | `/api/localize/*` | 1-click multilingual cultural adaptation (8 languages) &amp; free neural WAV dubbing |
 | `/api/series/*` | Series Continuity Vault CRUD &amp; Director Guardrails prompt builder |
 | `/api/director/*` | Autonomous storyboard planning, scene locking, single-scene regeneration, master rendering, Raw Footage semantic auto-editor |

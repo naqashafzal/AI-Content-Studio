@@ -56,6 +56,7 @@ export default function IntelligenceHubPage() {
   // Telemetry & MCP
   const [telemetry, setTelemetry] = useState<any | null>(null);
   const [mcpTools, setMcpTools] = useState<any[]>([]);
+  const [botBridge, setBotBridge] = useState<any | null>(null);
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -65,10 +66,11 @@ export default function IntelligenceHubPage() {
 
   const loadTelemetryAndBrain = async () => {
     try {
-      const [telRes, mcpRes, brainRes] = await Promise.all([
+      const [telRes, mcpRes, brainRes, bridgeRes] = await Promise.all([
         apiFetch(`${API_BASE_URL}/api/intelligence/telemetry`),
         apiFetch(`${API_BASE_URL}/api/intelligence/mcp/tools`),
         apiFetch(`${API_BASE_URL}/api/intelligence/brain`),
+        apiFetch(`${API_BASE_URL}/api/intelligence/bot-bridge`),
       ]);
       if (telRes.ok) setTelemetry(await telRes.json());
       if (mcpRes.ok) {
@@ -76,6 +78,7 @@ export default function IntelligenceHubPage() {
         setMcpTools(d.tools || []);
       }
       if (brainRes.ok) setBrain(await brainRes.json());
+      if (bridgeRes.ok) setBotBridge(await bridgeRes.json());
     } catch {
       // Non-blocking initial load
     }
@@ -630,7 +633,75 @@ export default function IntelligenceHubPage() {
 
       {/* TAB 5: TELEMETRY, GPU & MCP TOOLS */}
       {activeTab === "telemetry" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="space-y-6">
+          {/* 1-Click Plug-and-Play External Bot Bridge */}
+          {botBridge && (
+            <div className="glass-card p-6 space-y-4 border-[#66fcf1]/25">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.07]">
+                <div>
+                  <h2 className="text-base font-extrabold text-white flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-[#66fcf1]" /> 1-Click External Bot Bridge (Antigravity • ChatGPT • Grok • Muse AI)
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Copy any ready-made config below to let external AI bots run AI Content Studio autonomously.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono text-[10.5px] font-bold">
+                  MCP + OpenAPI + Webhook Ready
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl bg-[#05070b] border border-white/[0.07] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#66fcf1]">Antigravity / Claude MCP</span>
+                    <button
+                      onClick={() => copyText("mcp_cfg", JSON.stringify(botBridge.antigravity_mcp_json, null, 2))}
+                      className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1"
+                    >
+                      <Copy className="h-3 w-3" /> {copiedKey === "mcp_cfg" ? "Copied" : "Copy JSON"}
+                    </button>
+                  </div>
+                  <pre className="text-[10px] font-mono text-zinc-400 overflow-x-auto max-h-32 leading-relaxed">
+                    {JSON.stringify(botBridge.antigravity_mcp_json, null, 2)}
+                  </pre>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#05070b] border border-white/[0.07] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#66fcf1]">ChatGPT Custom GPT Actions</span>
+                    <button
+                      onClick={() => copyText("openapi", botBridge.openapi_schema_url)}
+                      className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1"
+                    >
+                      <Copy className="h-3 w-3" /> {copiedKey === "openapi" ? "Copied" : "Copy URL"}
+                    </button>
+                  </div>
+                  <div className="text-[10.5px] font-mono text-white bg-white/[0.04] px-2.5 py-1.5 rounded-lg break-all">
+                    {botBridge.openapi_schema_url}
+                  </div>
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">{botBridge.chatgpt_actions_instructions}</p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#05070b] border border-white/[0.07] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#66fcf1]">Grok / Muse AI 1-Call Webhook</span>
+                    <button
+                      onClick={() => copyText("curl", botBridge.grok_muse_webhook_curl)}
+                      className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1"
+                    >
+                      <Copy className="h-3 w-3" /> {copiedKey === "curl" ? "Copied" : "Copy cURL"}
+                    </button>
+                  </div>
+                  <pre className="text-[10px] font-mono text-zinc-400 overflow-x-auto max-h-32 leading-relaxed">
+                    {botBridge.grok_muse_webhook_curl}
+                  </pre>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="glass-card p-6 space-y-4">
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
               <Cpu className="h-5 w-5 text-[#66fcf1]" /> Model Gateway v3 Providers
@@ -669,6 +740,7 @@ export default function IntelligenceHubPage() {
                 </div>
               ))}
             </div>
+          </div>
           </div>
         </div>
       )}

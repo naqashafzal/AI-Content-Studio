@@ -343,6 +343,24 @@ def test_milestone6_motion_graphics_card_rendering(tmp_path):
     assert os.path.exists(saved) and os.path.getsize(saved) > 5000
 
 
+def test_milestone7_mcp_server_and_bot_bridge():
+    from server.mcp_server import handle_jsonrpc_message
+    from server.routers.intelligence import get_bot_bridge_configs
+
+    init_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert init_resp["result"]["serverInfo"]["name"] == "ai-content-studio"
+
+    list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    tool_names = {t["name"] for t in list_resp["result"]["tools"]}
+    assert {"studio_health_check", "studio_autopilot_produce", "studio_simulate_retention", "studio_localize_pack"}.issubset(tool_names)
+
+    bridge = get_bot_bridge_configs()
+    assert "ai-content-studio" in bridge["antigravity_mcp_json"]["mcpServers"]
+    assert "/openapi.json" in bridge["openapi_schema_url"]
+    assert "/api/intelligence/autopilot" in bridge["grok_muse_webhook_curl"]
+
+
+
 
 
 
