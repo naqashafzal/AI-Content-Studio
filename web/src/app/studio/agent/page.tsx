@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { apiFetch, API_BASE_URL } from "@/lib/api";
+import { saveStudioHandoff } from "@/lib/handoff";
 import {
   Brain,
   TrendingUp,
@@ -22,6 +24,7 @@ import {
 type TabId = "trends" | "packaging" | "omnichannel" | "brain" | "telemetry";
 
 export default function IntelligenceHubPage() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>("trends");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -252,7 +255,7 @@ export default function IntelligenceHubPage() {
       </div>
 
       {/* Tab Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 bg-zinc-950/75 p-1.5 rounded-2xl border border-white/10">
+      <div className="flex flex-wrap lg:flex-nowrap gap-1.5 bg-[#0c0c0e] p-1.5 rounded-xl border border-white/[0.08]">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -264,14 +267,14 @@ export default function IntelligenceHubPage() {
                 setError("");
                 if (t.id === "telemetry" || t.id === "brain") loadTelemetryAndBrain();
               }}
-              className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+              className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${
                 active
-                  ? "bg-[#66fcf1] text-black shadow-[0_0_18px_rgba(102,252,241,0.3)]"
-                  : "text-zinc-400 hover:text-white hover:bg-white/5"
+                  ? "bg-zinc-100 text-zinc-950 font-semibold"
+                  : "text-zinc-400 hover:text-white hover:bg-white/[0.05]"
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{t.label}</span>
+              <span>{t.label}</span>
             </button>
           );
         })}
@@ -346,9 +349,18 @@ export default function IntelligenceHubPage() {
                       )}
                       <button
                         onClick={() => runResearch(item.title)}
-                        className="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold"
+                        className="text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium whitespace-nowrap"
                       >
-                        Deep Research →
+                        Research
+                      </button>
+                      <button
+                        onClick={() => {
+                          saveStudioHandoff({ topic: item.title, source: "intelligence_hub" });
+                          router.push("/director");
+                        }}
+                        className="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-950 font-semibold whitespace-nowrap"
+                      >
+                        Direct →
                       </button>
                     </div>
                   </div>
@@ -653,11 +665,11 @@ export default function IntelligenceHubPage() {
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="p-4 rounded-xl bg-[#05070b] border border-white/[0.07] space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#66fcf1]">Antigravity / Claude MCP</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-zinc-100">Antigravity / Claude MCP</span>
                     <button
                       onClick={() => copyText("mcp_cfg", JSON.stringify(botBridge.antigravity_mcp_json, null, 2))}
-                      className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1"
+                      className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0"
                     >
                       <Copy className="h-3 w-3" /> {copiedKey === "mcp_cfg" ? "Copied" : "Copy JSON"}
                     </button>
@@ -668,11 +680,11 @@ export default function IntelligenceHubPage() {
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#05070b] border border-white/[0.07] space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#66fcf1]">ChatGPT Custom GPT Actions</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-zinc-100">ChatGPT Custom GPT Actions</span>
                     <button
                       onClick={() => copyText("openapi", botBridge.openapi_schema_url)}
-                      className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1"
+                      className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0"
                     >
                       <Copy className="h-3 w-3" /> {copiedKey === "openapi" ? "Copied" : "Copy URL"}
                     </button>
@@ -684,11 +696,11 @@ export default function IntelligenceHubPage() {
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#05070b] border border-white/[0.07] space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#66fcf1]">Grok / Muse AI 1-Call Webhook</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-zinc-100">Grok / Muse AI 1-Call Webhook</span>
                     <button
                       onClick={() => copyText("curl", botBridge.grok_muse_webhook_curl)}
-                      className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1"
+                      className="text-[11px] text-zinc-300 hover:text-white flex items-center gap-1 whitespace-nowrap shrink-0"
                     >
                       <Copy className="h-3 w-3" /> {copiedKey === "curl" ? "Copied" : "Copy cURL"}
                     </button>

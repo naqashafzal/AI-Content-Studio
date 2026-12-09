@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { apiFetch, API_BASE_URL, getMediaUrl } from "@/lib/api";
+import { consumeStudioHandoff } from "@/lib/handoff";
 import {
   Globe,
   Volume2,
@@ -24,8 +25,14 @@ const LANGUAGES = [
 ];
 
 export default function GlobalLocalizePage() {
-  const [topic, setTopic] = useState("How AI Agents Are Replacing SaaS");
+  const [topic, setTopic] = useState("");
   const [scriptText, setScriptText] = useState("");
+
+  useEffect(() => {
+    const incoming = consumeStudioHandoff();
+    if (incoming?.topic) setTopic(incoming.topic);
+    if (incoming?.script) setScriptText(incoming.script);
+  }, []);
   const [selectedLangs, setSelectedLangs] = useState<string[]>(["ur", "es", "ar"]);
   const [generateAudio, setGenerateAudio] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -98,7 +105,7 @@ export default function GlobalLocalizePage() {
         <form onSubmit={handleRun} className="xl:col-span-5 glass-card p-5 sm:p-6 space-y-5">
           <div>
             <label className="block text-[10.5px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider">Video Topic</label>
-            <input value={topic} onChange={(e) => setTopic(e.target.value)} className="modern-input" required />
+            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Why AI Chips Changed Computing" className="modern-input" required />
           </div>
 
           <div>

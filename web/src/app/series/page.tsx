@@ -199,7 +199,7 @@ export default function SeriesVaultPage() {
               <Shield className="h-8 w-8 text-[#66fcf1]/70" />
               <h3 className="text-sm font-bold text-white">No Series Bibles Locked Yet</h3>
               <p className="text-xs text-zinc-500 max-w-sm">
-                Save your channel&apos;s recurring cast, visual mood, and pacing guardrails on the left so every episode stays 100% consistent.
+                Save your channel&apos;s recurring cast, visual mood, and pacing guardrails in the form so every episode stays 100% consistent.
               </p>
             </div>
           ) : (

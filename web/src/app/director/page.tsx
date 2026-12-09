@@ -1,6 +1,7 @@
 "use client";
 
 import { apiFetch } from "@/lib/api";
+import { consumeStudioHandoff } from "@/lib/handoff";
 
 import { useState, useEffect, useRef } from "react";
 import { API_BASE_URL, WS_BASE_URL, getMediaUrl } from "@/lib/api";
@@ -35,6 +36,10 @@ export default function DirectorModePage() {
   
   // Storyboard Director State
   const [topic, setTopic] = useState("");
+  useEffect(() => {
+    const incoming = consumeStudioHandoff();
+    if (incoming?.topic) setTopic(incoming.topic);
+  }, []);
   const [targetDuration, setTargetDuration] = useState(45);
   const [selectedStyle, setSelectedStyle] = useState("Cinematic Documentary");
   const [planningStatus, setPlanningStatus] = useState<"idle" | "planning" | "ready" | "failed" | "rendering" | "rendered">("idle");

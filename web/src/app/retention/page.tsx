@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { apiFetch, API_BASE_URL } from "@/lib/api";
+import { saveStudioHandoff, consumeStudioHandoff } from "@/lib/handoff";
 import {
   Activity,
   Sparkles,
@@ -51,9 +53,17 @@ interface SimulationResult {
 const SAMPLE_SCRIPT = `Hey guys, welcome back to the channel! Today we are going to talk about how AI chips work and why companies are spending so much money on them. Basically, modern AI models require huge amounts of parallel computation, and traditional CPUs were not built to process billions of matrix multiplications simultaneously. That is why GPUs and custom accelerators took over data centers around the world, turning a gaming graphics company into a multi-trillion dollar giant in less than a decade. Let me know what you think in the comments!`;
 
 export default function RetentionLabPage() {
+  const router = useRouter();
   const [topic, setTopic] = useState("Why AI Chips Changed Computing Forever");
   const [platform, setPlatform] = useState("YouTube Shorts");
   const [scriptText, setScriptText] = useState("");
+
+  useEffect(() => {
+    const incoming = consumeStudioHandoff();
+    if (incoming?.topic) setTopic(incoming.topic);
+    if (incoming?.script) setScriptText(incoming.script);
+    if (incoming?.platform) setPlatform(incoming.platform);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [error, setError] = useState("");
@@ -292,6 +302,16 @@ export default function RetentionLabPage() {
                   className="btn-primary !w-auto px-4 py-2 text-xs"
                 >
                   <ArrowUpRight className="h-3.5 w-3.5" /> Apply &amp; Re-Test
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveStudioHandoff({ topic: result?.topic || topic, script: autofix.rewritten_script, source: "retention_lab" });
+                    router.push("/localize");
+                  }}
+                  className="btn-secondary !w-auto px-4 py-2 text-xs whitespace-nowrap"
+                >
+                  Dub Globally →
                 </button>
                 <button
                   type="button"
