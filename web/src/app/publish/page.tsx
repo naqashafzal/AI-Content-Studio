@@ -159,25 +159,28 @@ export default function PublishPage() {
 
   return (
     <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500 flex flex-col min-h-[calc(100vh-6rem)] pb-12">
-      <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="mb-6 pb-5 border-b border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-white tracking-tight">Publish & Distribution</h1>
-          <p className="text-zinc-400 mt-1">Manage your generated content and publish directly to social channels.</p>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Link2 className="h-3 w-3" /> Omnichannel Distribution
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Publish &amp; Distribution</h1>
+          <p className="text-zinc-400 text-sm mt-1">Manage generated content and publish directly to connected social channels.</p>
         </div>
         {!isYoutubeConnected && (
           <button
             type="button"
             onClick={handleConnectYouTube}
-            className="px-4 py-2 rounded-xl bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30 text-xs font-bold flex items-center gap-2 self-start sm:self-auto transition-all"
+            className="btn-secondary !w-auto px-4 py-2.5 text-xs font-bold border-rose-500/35 text-rose-300 hover:bg-rose-500/15 self-start sm:self-auto whitespace-nowrap"
           >
             <Link2 className="h-4 w-4" /> Connect YouTube OAuth
           </button>
         )}
       </div>
       
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 overflow-hidden">
+      <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left Side: Library Grid */}
-        <div className="lg:col-span-7 xl:col-span-8 flex flex-col overflow-hidden">
+        <div className="xl:col-span-7 flex flex-col">
           <div className="glass-card p-6 flex-1 flex flex-col overflow-hidden">
             <h2 className="text-xs font-bold text-white uppercase tracking-widest border-b border-white/10 pb-3 mb-6">
               Content Library ({projects.length})

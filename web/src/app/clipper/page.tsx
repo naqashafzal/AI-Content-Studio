@@ -247,17 +247,24 @@ export default function ClipperPage() {
 
   return (
     <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500 flex flex-col min-h-[calc(100vh-6rem)] pb-16">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
-          <Scissors className="h-8 w-8 text-[#66fcf1]" /> Magic AI Clipper 3.0
-        </h1>
-        <p className="text-zinc-400 mt-1">Advanced transcript analysis and auto-rendering for viral shorts.</p>
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 mb-6 border-b border-white/[0.07]">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Scissors className="h-3 w-3" /> Multimodal Viral Engine
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Magic AI Clipper 3.0</h1>
+          <p className="text-zinc-400 text-sm mt-1">Audio-peak + visual-cut fusion for high-retention vertical shorts.</p>
+        </div>
+        <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-400">
+          <span className="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.08]">{numClips} Clips</span>
+          <span className="px-2.5 py-1 rounded-lg bg-[#66fcf1]/10 text-[#66fcf1] border border-[#66fcf1]/25">{minDuration}s–{maxDuration}s</span>
+        </div>
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
+      <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         
         {/* Left Side: Input & Progress */}
-        <div className="lg:col-span-5 flex flex-col space-y-6">
+        <div className="xl:col-span-5 flex flex-col space-y-6">
           <div className="glass-card p-6">
             <form onSubmit={handleGenerate} className="space-y-6">
               <div className="flex bg-black/40 rounded-lg p-1 border border-white/10 mb-6 gap-1">
@@ -405,7 +412,7 @@ export default function ClipperPage() {
         </div>
 
         {/* Right Side: Results */}
-        <div className="lg:col-span-7 flex flex-col min-h-[550px]">
+        <div className="xl:col-span-7 flex flex-col min-h-[550px]">
           <div className="glass-card p-6 flex-1 flex flex-col">
             
             {status === "selection" ? (
@@ -583,9 +590,31 @@ export default function ClipperPage() {
                 </div>
               </>
             ) : (
-              <div className="h-full flex items-center justify-center text-zinc-500 flex-col gap-4 min-h-[300px]">
-                <Scissors className="h-12 w-12 opacity-20" />
-                <p>{inputType === "local" ? "Awaiting local video upload..." : "Awaiting YouTube input..."}</p>
+              <div className="flex-1 flex flex-col">
+                <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/[0.06] text-[11px]">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-zinc-600" />
+                    <span className="font-bold text-zinc-300 uppercase tracking-wider">Shorts Preview Deck</span>
+                  </div>
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#66fcf1]/10 text-[#66fcf1] border border-[#66fcf1]/25">9:16 Vertical</span>
+                </div>
+                <div className="flex-1 rounded-xl bg-[#05070b] border border-white/[0.06] flex items-center justify-center relative overflow-hidden min-h-[400px]">
+                  <div className="pointer-events-none absolute top-4 left-4 w-5 h-5 border-t-2 border-l-2 border-white/15 rounded-tl-sm" />
+                  <div className="pointer-events-none absolute top-4 right-4 w-5 h-5 border-t-2 border-r-2 border-white/15 rounded-tr-sm" />
+                  <div className="pointer-events-none absolute bottom-4 left-4 w-5 h-5 border-b-2 border-l-2 border-white/15 rounded-bl-sm" />
+                  <div className="pointer-events-none absolute bottom-4 right-4 w-5 h-5 border-b-2 border-r-2 border-white/15 rounded-br-sm" />
+                  <div className="text-center space-y-3 px-6 max-w-sm">
+                    <div className="mx-auto h-12 w-12 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-[#66fcf1]/75">
+                      <Scissors className="h-5 w-5" />
+                    </div>
+                    <p className="text-sm font-bold text-zinc-200 tracking-wide">
+                      {inputType === "local" ? "Awaiting local video upload..." : "Awaiting YouTube input..."}
+                    </p>
+                    <p className="text-xs text-zinc-500 leading-relaxed">
+                      Paste a YouTube link or drop a local video on the left to extract hook-scored vertical shorts with dynamic captions.
+                    </p>
+                  </div>
+                </div>
               </div>
             )}
             

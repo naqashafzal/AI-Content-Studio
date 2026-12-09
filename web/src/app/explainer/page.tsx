@@ -124,17 +124,24 @@ export default function ExplainerModePage() {
 
   return (
     <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500 flex flex-col min-h-[calc(100vh-6rem)] pb-12">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
-          <Clapperboard className="h-8 w-8 text-[#fca311]" /> Movie Explainer
-        </h1>
-        <p className="text-zinc-400 mt-1">Upload a full movie and let the AI script, cut, and narrate an explainer video automatically.</p>
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 mb-6 border-b border-white/[0.07]">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/25 text-amber-300 text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Clapperboard className="h-3 w-3" /> Autonomous Narration Engine
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Movie &amp; Story Explainer</h1>
+          <p className="text-zinc-400 text-sm mt-1">Script, cut, and narrate full-length explainer videos automatically.</p>
+        </div>
+        <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-400">
+          <span className="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.08]">{language}</span>
+          <span className="px-2.5 py-1 rounded-lg bg-[#66fcf1]/10 text-[#66fcf1] border border-[#66fcf1]/25">{duration}</span>
+        </div>
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8">
+      <div className="flex-1 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         
         {/* Left Side: Input & Progress */}
-        <div className="lg:col-span-5 flex flex-col space-y-6">
+        <div className="xl:col-span-5 flex flex-col space-y-6">
           <div className="glass-card p-6">
             <form onSubmit={handleGenerate} className="space-y-6">
               <div>
@@ -156,7 +163,7 @@ export default function ExplainerModePage() {
                   <Settings2 className="h-4 w-4" /> Explainer Settings
                 </label>
                 
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className="block text-[10px] font-bold text-zinc-500 mb-1.5 uppercase tracking-wider">Target Duration</label>
                     <select value={duration} onChange={e => setDuration(e.target.value)} disabled={status === "processing"} className="modern-select text-sm py-2">

@@ -310,74 +310,77 @@ export default function DirectorModePage() {
     <div className="max-w-[1500px] mx-auto animate-in fade-in duration-500 flex flex-col min-h-[calc(100vh-6rem)] pb-12">
       
       {/* Header & Mode Switcher */}
-      <div className="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-6">
+      <div className="mb-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div>
-          <h1 className="text-3xl font-black text-white tracking-tight flex items-center gap-3">
-            <Film className="h-8 w-8 text-[#66fcf1]" /> Autonomous AI Director & Storyboard
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Film className="h-3 w-3" /> Supervisory Multi-Agent Director
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            Autonomous AI Director &amp; Storyboard
           </h1>
-          <p className="text-zinc-400 mt-1">
-            Supervisory AI Director orchestrating deep research, multi-scene storyboarding, QA critique, and selective regeneration.
+          <p className="text-zinc-400 text-sm mt-1">
+            Deep research, multi-scene storyboarding, QA self-healing critique, and selective regeneration.
           </p>
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex bg-black/60 p-1.5 rounded-xl border border-white/10 self-start md:self-auto">
+        <div className="flex flex-wrap sm:flex-nowrap bg-black/60 p-1.5 rounded-xl border border-white/10 self-start xl:self-auto shrink-0 gap-1">
           <button 
             onClick={() => setActiveTab("storyboard")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 ${
               activeTab === "storyboard" 
                 ? "bg-[#66fcf1] text-black shadow-[0_0_15px_rgba(102,252,241,0.25)]" 
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Sparkles className="h-4 w-4" /> Autonomous Storyboard
+            <Sparkles className="h-3.5 w-3.5 shrink-0" /> Storyboard Director
           </button>
           <button 
             onClick={() => setActiveTab("raw")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 ${
               activeTab === "raw" 
                 ? "bg-[#66fcf1] text-black shadow-[0_0_15px_rgba(102,252,241,0.25)]" 
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Sliders className="h-4 w-4" /> Raw Footage Auto-Editor
+            <Sliders className="h-3.5 w-3.5 shrink-0" /> Raw Footage Editor
           </button>
         </div>
       </div>
 
       {/* TAB 1: Autonomous Storyboard Director */}
       {activeTab === "storyboard" && (
-        <div className="space-y-8">
+        <div className="space-y-6">
           
           {/* Top Panel: Topic & Style Input */}
-          <div className="glass-card p-6 border border-white/10 shadow-2xl">
-            <form onSubmit={handleStartPlanning} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
+          <div className="glass-card p-5 sm:p-6">
+            <form onSubmit={handleStartPlanning} className="space-y-5">
               
-              <div className="lg:col-span-6">
-                <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-[#66fcf1]" /> Video Concept or Prompt
+              <div>
+                <label className="text-[11px] font-bold text-zinc-300 mb-2 uppercase tracking-wider flex items-center gap-2">
+                  <Sparkles className="h-3.5 w-3.5 text-[#66fcf1]" /> Video Concept or Prompt
                 </label>
                 <input 
                   type="text" 
                   value={topic}
                   onChange={e => setTopic(e.target.value)}
                   placeholder="e.g. The Quantum Computing Breakthrough No One Is Talking About..."
-                  className="modern-input text-base"
+                  className="modern-input"
                   disabled={planningStatus === "planning"}
                 />
 
                 {/* Viral Trend Quick Picks */}
                 {trends.length > 0 && (
                   <div className="flex items-center gap-2 mt-3 flex-wrap">
-                    <span className="text-[11px] text-zinc-500 font-bold flex items-center gap-1 uppercase">
-                      <Flame className="h-3 w-3 text-orange-400" /> Hot Trends:
+                    <span className="text-[10.5px] text-zinc-500 font-bold flex items-center gap-1 uppercase tracking-wider shrink-0">
+                      <Flame className="h-3 w-3 text-amber-400" /> Hot Trends:
                     </span>
                     {trends.map((t, idx) => (
                       <button
                         key={idx}
                         type="button"
                         onClick={() => setTopic(t.title)}
-                        className="text-xs px-2.5 py-1 bg-white/5 hover:bg-white/10 text-zinc-300 rounded-md border border-white/5 transition-all text-left truncate max-w-[280px]"
+                        className="text-[11px] px-2.5 py-1 bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 rounded-lg border border-white/[0.07] transition-all text-left truncate max-w-[260px]"
                       >
                         {t.title}
                       </button>
@@ -386,52 +389,59 @@ export default function DirectorModePage() {
                 )}
               </div>
 
-              <div className="lg:col-span-2">
-                <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-[#66fcf1]" /> Target Length
-                </label>
-                <select 
-                  value={targetDuration}
-                  onChange={e => setTargetDuration(Number(e.target.value))}
-                  className="modern-input"
-                  disabled={planningStatus === "planning"}
-                >
-                  <option value={30}>30s (Short)</option>
-                  <option value={45}>45s (Standard)</option>
-                  <option value={60}>60s (Deep-dive)</option>
-                </select>
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end pt-2 border-t border-white/[0.06]">
+                <div>
+                  <label className="text-[10.5px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-[#66fcf1]" /> Target Length
+                  </label>
+                  <select 
+                    value={targetDuration}
+                    onChange={e => setTargetDuration(Number(e.target.value))}
+                    className="modern-select"
+                    disabled={planningStatus === "planning"}
+                  >
+                    <option value={30} className="bg-[#0b0f17]">30s (Short)</option>
+                    <option value={45} className="bg-[#0b0f17]">45s (Standard)</option>
+                    <option value={60} className="bg-[#0b0f17]">60s (Deep-dive)</option>
+                  </select>
+                </div>
 
-              <div className="lg:col-span-2">
-                <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider flex items-center gap-2">
-                  <Film className="h-4 w-4 text-[#66fcf1]" /> Directing Style
-                </label>
-                <select 
-                  value={selectedStyle}
-                  onChange={e => setSelectedStyle(e.target.value)}
-                  className="modern-input"
-                  disabled={planningStatus === "planning"}
-                >
-                  <option value="Cinematic Documentary">Cinematic Documentary</option>
-                  <option value="MrBeast Fast Paced">MrBeast Fast Paced</option>
-                  <option value="Hormozi Explainer">Hormozi Explainer</option>
-                  <option value="Minimalist Tech">Minimalist Tech</option>
-                  <option value="Dark Storytelling">Dark Storytelling</option>
-                </select>
-              </div>
+                <div>
+                  <label className="text-[10.5px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider flex items-center gap-1.5">
+                    <Film className="h-3.5 w-3.5 text-[#66fcf1]" /> Directing Style
+                  </label>
+                  <select 
+                    value={selectedStyle}
+                    onChange={e => setSelectedStyle(e.target.value)}
+                    className="modern-select"
+                    disabled={planningStatus === "planning"}
+                  >
+                    <option value="Cinematic Documentary" className="bg-[#0b0f17]">Cinematic Documentary</option>
+                    <option value="MrBeast Fast Paced" className="bg-[#0b0f17]">MrBeast Fast Paced</option>
+                    <option value="Hormozi Explainer" className="bg-[#0b0f17]">Hormozi Explainer</option>
+                    <option value="Minimalist Tech" className="bg-[#0b0f17]">Minimalist Tech</option>
+                    <option value="Dark Storytelling" className="bg-[#0b0f17]">Dark Storytelling</option>
+                  </select>
+                </div>
 
-              <div className="lg:col-span-2">
-                {planningStatus === "planning" ? (
-                  <button type="button" disabled className="w-full py-3.5 bg-white/10 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-not-allowed">
-                    <Loader2 className="h-5 w-5 animate-spin" /> Orchestrating...
+                <div>
+                  <button
+                    type="submit"
+                    disabled={planningStatus === "planning"}
+                    className="btn-primary whitespace-nowrap disabled:opacity-50"
+                  >
+                    {planningStatus === "planning" ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin shrink-0" /> Directing...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-4 w-4 shrink-0" /> Direct Storyboard
+                      </>
+                    )}
                   </button>
-                ) : (
-                  <button type="submit" className="w-full py-3.5 bg-[#66fcf1] hover:bg-[#45f3e5] text-black font-bold rounded-xl transition-all shadow-[0_0_20px_rgba(102,252,241,0.25)] flex items-center justify-center gap-2">
-                    <Wand2 className="h-5 w-5" /> Direct Storyboard
-                  </button>
-                )}
+                </div>
               </div>
-
             </form>
           </div>
 

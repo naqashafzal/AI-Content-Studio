@@ -210,13 +210,20 @@ class AutonomousStudioOrchestrator:
             self._update_progress(f"Rendering Scene {scene_num}/{total_scenes}", round(prog, 2))
             self._log(f"Synthesizing media for Scene {scene_num}/{total_scenes}: {narration[:50]}...")
 
-            # 1. Generate or synthesize audio for scene
+            # 1. Generate or synthesize audio for scene (Local-First Free Neural TTS -> Cloud -> Offline SAPI)
+            from server.core.local_audio import synthesize_free_tts
+
             audio_path = os.path.join(output_dir, f"scene_{scene_num}.wav")
             audio_ok = False
-            if gemini_key:
+            local_first = bool(config.get("LOCAL_FIRST_MODE", False))
+            voice_pref = config.get("SPEAKER1", "Kore")
+
+            if local_first:
+                audio_ok = synthesize_free_tts(narration, audio_path, voice=voice_pref)
+            if not audio_ok and gemini_key:
                 try:
                     g_client = GoogleClient(config)
-                    g_client.generate_tts(narration, audio_path, {"SPEAKER1": config.get("SPEAKER1", "Kore"), "CONTENT_STYLE": "Narration"})
+                    g_client.generate_tts(narration, audio_path, {"SPEAKER1": voice_pref, "CONTENT_STYLE": "Narration"})
                     audio_ok = os.path.exists(audio_path) and os.path.getsize(audio_path) > 0
                 except Exception as e:
                     logging.warning(f"Gemini TTS fallback for scene {scene_num}: {e}")
@@ -227,9 +234,12 @@ class AutonomousStudioOrchestrator:
                     audio_ok = os.path.exists(audio_path) and os.path.getsize(audio_path) > 0
                 except Exception as e:
                     logging.warning(f"WaveSpeed TTS fallback for scene {scene_num}: {e}")
+            if not audio_ok and not local_first:
+                # Zero-cost neural / offline TTS fallback so videos always have real speech
+                audio_ok = synthesize_free_tts(narration, audio_path, voice=voice_pref)
 
             if not audio_ok:
-                # Generate clean ambient audio track matching scene duration
+                # Final safety ambient track if all TTS engines are unavailable
                 subprocess.run([
                     "ffmpeg", "-y", "-f", "lavfi",
                     "-i", f"sine=frequency=220:duration={dur}",

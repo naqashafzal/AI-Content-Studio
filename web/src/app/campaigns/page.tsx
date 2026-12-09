@@ -79,17 +79,20 @@ export default function CampaignsPage() {
 
   return (
     <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-white tracking-tight flex items-center gap-3">
-          <Bot className="h-8 w-8 text-[#66fcf1]" /> Auto-Pilot Campaigns
-        </h1>
-        <p className="text-zinc-400 mt-1">Schedule fully automated, hands-free video generation sequences.</p>
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 mb-6 border-b border-white/[0.07]">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Bot className="h-3 w-3" /> 24/7 Autonomous Scheduler
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Auto-Pilot Campaigns</h1>
+          <p className="text-zinc-400 text-sm mt-1">Schedule hands-free video generation sequences on autopilot.</p>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         
         {/* Left Side: Create New Campaign */}
-        <div className="lg:col-span-4">
+        <div className="xl:col-span-5">
           <div className="glass-card p-6">
             <h2 className="text-xs font-bold text-white uppercase tracking-widest border-b border-white/10 pb-3 mb-6 flex items-center gap-2">
               <Plus className="h-4 w-4 text-[#66fcf1]" /> Deploy New Bot
@@ -141,7 +144,7 @@ export default function CampaignsPage() {
                 </select>
               </div>
 
-              <button type="submit" className="w-full py-3 bg-white text-black font-bold rounded-xl hover:bg-zinc-200 transition-all shadow-[0_0_15px_rgba(255,255,255,0.3)] mt-6">
+              <button type="submit" className="btn-primary mt-4">
                 Deploy Auto-Pilot Bot
               </button>
             </form>
@@ -149,7 +152,7 @@ export default function CampaignsPage() {
         </div>
 
         {/* Right Side: Active Campaigns */}
-        <div className="lg:col-span-8">
+        <div className="xl:col-span-7">
           <div className="glass-card p-6 min-h-[500px]">
             <h2 className="text-xs font-bold text-white uppercase tracking-widest border-b border-white/10 pb-3 mb-6">
               Active Bots ({campaigns.length})

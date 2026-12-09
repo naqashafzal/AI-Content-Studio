@@ -3,7 +3,7 @@
 import { apiFetch } from "@/lib/api";
 
 import { useState, useEffect } from "react";
-import { Play, Square, CheckCircle2, Loader2, Film, Settings, Zap, Ghost, Rocket, Landmark, ShoppingBag } from "lucide-react";
+import { Play, Square, CheckCircle2, Loader2, Film, Settings, Zap, Ghost, Rocket, Landmark, ShoppingBag, Sparkles } from "lucide-react";
 import { TabSelect } from "@/components/TabSelect";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { useConfig } from "@/context/ConfigContext";
@@ -206,13 +206,22 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 animate-in fade-in duration-500">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-white tracking-tight">Quick Creator</h1>
-        <p className="text-zinc-400 mt-1">Configure and launch high-retention video generation.</p>
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/[0.07]">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Sparkles className="h-3 w-3" /> Autonomous Pipeline
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Quick Creator</h1>
+          <p className="text-zinc-400 text-sm mt-1">Configure and launch high-retention video generation.</p>
+        </div>
+        <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-400">
+          <span className="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.08]">{contentStyle}</span>
+          <span className="px-2.5 py-1 rounded-lg bg-[#66fcf1]/10 text-[#66fcf1] border border-[#66fcf1]/25">{aspectRatio}</span>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8">
-        <div className="lg:col-span-6 space-y-6">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-6 space-y-5">
           <form onSubmit={handleGenerate} className="space-y-6">
             
             <div className="glass-card p-6 space-y-6">
@@ -347,23 +356,36 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
           </form>
         </div>
 
-        <div className="lg:col-span-6 space-y-6">
-          <div className="glass-card p-6 min-h-[500px] flex flex-col justify-between">
-            <h2 className="text-xs font-bold text-white uppercase tracking-widest border-b border-white/10 pb-3 flex items-center justify-between">
-              Live Monitor
-              <span className="text-zinc-500">
-                Job: {jobId ? `${jobId.slice(0, 8)}...` : "Idle"}
-              </span>
-            </h2>
+        <div className="xl:col-span-6 space-y-6">
+          <div className="glass-card p-5 min-h-[520px] flex flex-col justify-between">
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/[0.06] text-[11px]">
+              <div className="flex items-center gap-2">
+                <span className={`h-2 w-2 rounded-full ${status === "running" ? "bg-[#66fcf1] animate-pulse" : status === "completed" ? "bg-emerald-400" : "bg-zinc-600"}`} />
+                <span className="font-bold text-zinc-300 uppercase tracking-wider">Studio Monitor</span>
+              </div>
+              <div className="flex items-center gap-2 font-mono text-[10px] text-zinc-400">
+                <span className="px-2 py-0.5 rounded bg-white/[0.05] border border-white/[0.07]">{audioEngine}</span>
+                <span className="px-2 py-0.5 rounded bg-white/[0.05] border border-white/[0.07]">
+                  Job: {jobId ? `${jobId.slice(0, 8)}` : "Idle"}
+                </span>
+              </div>
+            </div>
 
             {status === "idle" && (
-              <div className="my-auto text-center space-y-4 py-12">
-                <div className="w-full max-w-lg mx-auto aspect-video bg-black border border-white/10 rounded-xl flex items-center justify-center relative overflow-hidden group">
-                  <div className="p-5 bg-white/5 rounded-full text-zinc-600 group-hover:text-white transition-colors border border-white/5">
-                    <Film className="h-10 w-10" />
+              <div className="flex-1 rounded-xl bg-[#05070b] border border-white/[0.06] flex items-center justify-center relative overflow-hidden min-h-[420px]">
+                <div className="pointer-events-none absolute top-4 left-4 w-5 h-5 border-t-2 border-l-2 border-white/15 rounded-tl-sm" />
+                <div className="pointer-events-none absolute top-4 right-4 w-5 h-5 border-t-2 border-r-2 border-white/15 rounded-tr-sm" />
+                <div className="pointer-events-none absolute bottom-4 left-4 w-5 h-5 border-b-2 border-l-2 border-white/15 rounded-bl-sm" />
+                <div className="pointer-events-none absolute bottom-4 right-4 w-5 h-5 border-b-2 border-r-2 border-white/15 rounded-br-sm" />
+                <div className="text-center space-y-3 px-6 max-w-sm">
+                  <div className="mx-auto h-12 w-12 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-[#66fcf1]/75">
+                    <Play className="h-5 w-5" />
                   </div>
+                  <p className="text-sm font-bold text-zinc-200 tracking-wide">Pipeline Ready</p>
+                  <p className="text-xs text-zinc-500 leading-relaxed">
+                    Choose a preset, enter your topic, and launch. Live stage telemetry and the final master MP4 will appear right here.
+                  </p>
                 </div>
-                <p className="text-sm text-zinc-500 pt-4">Configure parameters and click <span className="text-white font-bold">Generate Video</span></p>
               </div>
             )}
 

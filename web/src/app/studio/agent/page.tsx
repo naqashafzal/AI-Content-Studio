@@ -211,11 +211,14 @@ export default function IntelligenceHubPage() {
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/[0.07]">
         <div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Brain className="h-3 w-3" /> Autonomous Intelligence Engine
+          </div>
           <div className="flex items-center gap-2.5">
-            <h1 className="text-3xl font-black text-white tracking-tight">AI Intelligence Hub</h1>
-            <span className="px-2 py-0.5 rounded-md bg-[#66fcf1]/15 border border-[#66fcf1]/40 text-xs font-black text-[#66fcf1]">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">AI Intelligence Hub</h1>
+            <span className="px-2 py-0.5 rounded-md bg-[#66fcf1]/15 border border-[#66fcf1]/40 text-xs font-mono font-bold text-[#66fcf1]">
               v3.0
             </span>
           </div>

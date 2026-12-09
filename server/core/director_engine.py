@@ -171,9 +171,8 @@ def run_director_pipeline(url: str, job_id: str, update_job_callback, remove_sil
         # Phase 3: Semantic Beat Detection, Punch-ins & SFX
         if add_punch_ins or add_sfx:
             update_job_callback(job_id, step="Transcribing & Detecting Semantic Retention Beats", progress=0.6)
-            import whisper
-            model = whisper.load_model("base")
-            result = model.transcribe(current_video_path, word_timestamps=True)
+            from server.core.local_audio import transcribe_audio_fast
+            result = transcribe_audio_fast(current_video_path, model_size="base")
             beats = detect_semantic_beats(result.get("segments", []))
 
             # Save detected beats for transparency & inspection

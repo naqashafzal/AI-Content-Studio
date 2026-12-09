@@ -195,44 +195,42 @@ export function Sidebar() {
           </div>
         </div>
 
-        {/* Bottom Actions: Buy Me a Coffee & System Status */}
-        <div className="pt-3 border-t border-white/5 space-y-2.5 shrink-0">
+        {/* Bottom Actions: Subtle Support & System Status */}
+        <div className="pt-3 border-t border-white/[0.06] space-y-2 shrink-0">
           <a
             href="https://buymeacoffee.com/naqash"
             target="_blank"
             rel="noopener noreferrer"
-            className="group flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#FFDD00]/15 via-[#FFDD00]/10 to-transparent border border-[#FFDD00]/30 hover:border-[#FFDD00]/60 transition-all duration-300 shadow-[0_0_15px_rgba(255,221,0,0.08)] hover:shadow-[0_0_20px_rgba(255,221,0,0.2)]"
+            className="group flex items-center justify-between px-3 py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07] hover:border-amber-400/30 transition-all duration-200"
           >
             <div className="flex items-center gap-2.5">
-              <div className="p-1.5 rounded-lg bg-[#FFDD00] text-black shadow-sm group-hover:rotate-6 transition-transform">
-                <Coffee className="h-4 w-4 stroke-[2.5]" />
+              <div className="p-1.5 rounded-lg bg-amber-400/15 text-amber-300 border border-amber-400/25">
+                <Coffee className="h-3.5 w-3.5" />
               </div>
               <div>
-                <span className="text-xs font-black text-white group-hover:text-[#FFDD00] transition-colors block">
+                <span className="text-[11px] font-bold text-zinc-200 group-hover:text-amber-300 transition-colors block leading-tight">
+                  Support Studio
+                </span>
+                <span className="text-[9.5px] font-medium text-zinc-500 block leading-tight">
                   Buy Me a Coffee
                 </span>
-                <span className="text-[9px] font-semibold text-zinc-400 block">
-                  Support Open-Source
-                </span>
               </div>
             </div>
-            <Heart className="h-3.5 w-3.5 text-[#FFDD00] fill-[#FFDD00]/30 group-hover:scale-125 transition-transform" />
+            <Heart className="h-3.5 w-3.5 text-zinc-500 group-hover:text-amber-300 transition-colors" />
           </a>
 
-          <div className="flex items-center justify-between bg-black/40 p-2.5 rounded-xl border border-white/5 backdrop-blur-md">
+          <div className="flex items-center justify-between bg-black/35 px-3 py-2 rounded-xl border border-white/[0.06]">
             <div className="flex items-center gap-2">
               <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#66fcf1] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#66fcf1]" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
               </span>
               <div>
-                <span className="text-[10px] font-bold text-white block leading-tight">Engine Ready</span>
-                <span className="text-[8.5px] font-semibold text-zinc-500 block leading-tight">Port 8008 • Next 16</span>
+                <span className="text-[10.5px] font-semibold text-zinc-200 block leading-tight">Engine Online</span>
+                <span className="text-[9px] font-mono text-zinc-500 block leading-tight">API :8008 • v3.0</span>
               </div>
             </div>
-            <div className="p-1 rounded-md bg-white/5 text-zinc-400">
-              <Zap className="h-3 w-3 text-[#66fcf1]" />
-            </div>
+            <Zap className="h-3.5 w-3.5 text-[#66fcf1]/70" />
           </div>
         </div>
       </aside>

@@ -240,37 +240,40 @@ export default function BrandStudioPage() {
     <div className="max-w-[1500px] mx-auto animate-in fade-in duration-500 pb-16 flex flex-col min-h-[calc(100vh-6rem)]">
       
       {/* Page Title & Tab Selector */}
-      <div className="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-6">
+      <div className="mb-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-white/[0.07] pb-5">
         <div>
-          <h1 className="text-3xl font-black text-white tracking-tight flex items-center gap-3">
-            <Palette className="h-8 w-8 text-[#66fcf1]" /> Brand Kit & Style Studio
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Palette className="h-3 w-3" /> Computer Vision Style Cloner
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            Brand Kit &amp; Style Studio
           </h1>
-          <p className="text-zinc-400 mt-1">
+          <p className="text-zinc-400 text-sm mt-1">
             Engineered style profiles, reference video pacing extraction, and universal brand identity kits.
           </p>
         </div>
 
         {/* Tab Controls */}
-        <div className="flex bg-black/60 p-1.5 rounded-xl border border-white/10 self-start md:self-auto">
+        <div className="flex flex-wrap sm:flex-nowrap bg-black/60 p-1.5 rounded-xl border border-white/10 self-start xl:self-auto shrink-0 gap-1">
           <button 
             onClick={() => setActiveTab("styles")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 ${
               activeTab === "styles" 
                 ? "bg-[#66fcf1] text-black shadow-[0_0_15px_rgba(102,252,241,0.25)]" 
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Film className="h-4 w-4" /> Editing Style Profiles
+            <Film className="h-3.5 w-3.5 shrink-0" /> Editing Style Profiles
           </button>
           <button 
             onClick={() => setActiveTab("brand")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 ${
               activeTab === "brand" 
                 ? "bg-[#66fcf1] text-black shadow-[0_0_15px_rgba(102,252,241,0.25)]" 
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Sparkles className="h-4 w-4" /> Brand Identity Kit
+            <Sparkles className="h-3.5 w-3.5 shrink-0" /> Brand Identity Kit
           </button>
         </div>
       </div>
@@ -335,10 +338,10 @@ export default function BrandStudioPage() {
           </div>
 
           {/* Main Grid: Profiles List (Left) & Customizer Inspector (Right) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             
             {/* Style Profiles List */}
-            <div className="lg:col-span-4 space-y-4">
+            <div className="xl:col-span-4 space-y-4">
               <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-2">
                 <Layers className="h-4 w-4 text-[#66fcf1]" /> Available Style Profiles ({styles.length})
               </h2>

@@ -98,12 +98,17 @@ export default function ToolsPage() {
 
   return (
     <div className="max-w-[1400px] mx-auto animate-in fade-in duration-500">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-white tracking-tight">Video Tools</h1>
-        <p className="text-zinc-400 mt-1">Standalone utilities for rapid audio and video manipulation.</p>
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 mb-6 border-b border-white/[0.07]">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Type className="h-3 w-3" /> Rapid Media Suite
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Media Utilities</h1>
+          <p className="text-zinc-400 text-sm mt-1">Standalone utilities for rapid audio, captions, and aspect-ratio conversion.</p>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
         
         {/* Tool 1: Auto-Captioner */}
         <div className="glass-card p-6 flex flex-col">

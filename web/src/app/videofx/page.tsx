@@ -2,7 +2,7 @@
 
 import { apiFetch } from "@/lib/api";
 import { useState, useEffect, useRef } from "react";
-import { Play, Loader2, StopCircle, LogIn, Maximize, AlertCircle, SlidersHorizontal, Download } from "lucide-react";
+import { Play, Loader2, StopCircle, LogIn, Maximize, AlertCircle, SlidersHorizontal, Download, Sparkles, Terminal, Film } from "lucide-react";
 import Image from "next/image";
 import { API_BASE_URL, WS_BASE_URL, getMediaUrl } from "@/lib/api";
 
@@ -105,40 +105,63 @@ export default function VideoFXPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 animate-in fade-in duration-500 pb-16">
-      <div className="flex items-start justify-between mb-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/[0.07]">
         <div>
-          <h1 className="text-3xl font-bold text-white tracking-tight">VideoFX Flow</h1>
-          <p className="text-zinc-400 mt-1">Generate high-quality video clips using Google VideoFX browser automation.</p>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#66fcf1]/10 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold uppercase tracking-widest mb-2">
+            <Film className="h-3 w-3" /> Cinema Flow Engine
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">VideoFX Flow</h1>
+          <p className="text-zinc-400 text-sm mt-1">Generate cinema-grade AI video clips with live viewport telemetry.</p>
         </div>
-        <button onClick={handleLogin} className="btn-secondary !w-auto text-xs px-4 py-2.5 flex items-center gap-2">
+        <button onClick={handleLogin} className="btn-secondary !w-auto text-xs px-4 py-2.5">
           <LogIn className="h-4 w-4 text-[#66fcf1]" /> Connect Google Account
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-4 space-y-6">
-          <form onSubmit={handleGenerate} className="glass-card p-6 space-y-6">
-            <div>
-              <label className="block text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider">Video Prompt</label>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="xl:col-span-5 space-y-5">
+          <form onSubmit={handleGenerate} className="glass-card p-5 sm:p-6 space-y-5">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Video Prompt</label>
+                <span className="text-[10px] font-mono text-zinc-500">{prompt.length} chars</span>
+              </div>
               <textarea
                 value={prompt}
                 onChange={e => setPrompt(e.target.value)}
-                placeholder="Describe the video you want to generate in detail..."
-                className="modern-textarea h-40"
+                placeholder="Describe camera movement, lighting, subject, and mood in detail..."
+                className="modern-textarea h-36"
                 required
                 disabled={status === "running"}
               />
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {[
+                  "Drone push-in over neon Tokyo rain, 35mm anamorphic",
+                  "Macro slow-motion espresso pour, warm studio rim light",
+                  "Astronaut walking across misty Mars canyon at sunrise",
+                ].map((sample, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setPrompt(sample)}
+                    className="text-[10.5px] px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] text-zinc-400 hover:text-zinc-100 transition-colors flex items-center gap-1"
+                  >
+                    <Sparkles className="h-2.5 w-2.5 text-[#66fcf1]" />
+                    <span className="truncate max-w-[210px]">{sample}</span>
+                  </button>
+                ))}
+              </div>
             </div>
             
-            <div className="space-y-4 pt-2 border-t border-white/5">
-              <div className="flex items-center gap-2 text-zinc-400">
-                <SlidersHorizontal className="h-4 w-4 text-[#66fcf1]" />
-                <span className="text-xs font-bold uppercase tracking-widest text-zinc-300">Advanced Options</span>
+            <div className="space-y-3.5 pt-4 border-t border-white/[0.07]">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[#66fcf1]" />
+                <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-300">Camera &amp; Framing</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-[10px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider">Visual Style</label>
-                  <select value={style} onChange={e => setStyle(e.target.value)} disabled={status === "running"} className="modern-select text-sm py-2">
+                  <select value={style} onChange={e => setStyle(e.target.value)} disabled={status === "running"} className="modern-select">
                     {["Cinematic", "Cyberpunk", "3D Render", "Anime", "Photorealistic", "Watercolor", "Claymation"].map(s => (
                       <option key={s} value={s} className="bg-[#0b0f17] text-white">{s}</option>
                     ))}
@@ -146,10 +169,10 @@ export default function VideoFXPage() {
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider">Aspect Ratio</label>
-                  <select value={aspectRatio} onChange={e => setAspectRatio(e.target.value)} disabled={status === "running"} className="modern-select text-sm py-2">
-                    <option value="16:9" className="bg-[#0b0f17] text-white">16:9 (Horizontal)</option>
-                    <option value="9:16" className="bg-[#0b0f17] text-white">9:16 (Vertical)</option>
-                    <option value="1:1" className="bg-[#0b0f17] text-white">1:1 (Square)</option>
+                  <select value={aspectRatio} onChange={e => setAspectRatio(e.target.value)} disabled={status === "running"} className="modern-select">
+                    <option value="16:9" className="bg-[#0b0f17] text-white">16:9 Landscape</option>
+                    <option value="9:16" className="bg-[#0b0f17] text-white">9:16 Vertical</option>
+                    <option value="1:1" className="bg-[#0b0f17] text-white">1:1 Square</option>
                   </select>
                 </div>
               </div>
@@ -188,11 +211,16 @@ export default function VideoFXPage() {
             )}
           </form>
 
-          {/* Logs */}
-          <div className="glass-card p-4 space-y-2">
-            <h3 className="text-xs font-bold text-zinc-400 mb-2 uppercase tracking-wider border-b border-white/5 pb-2">Automation Logs</h3>
-            <div className="bg-black/60 border border-white/5 rounded-xl p-3 font-mono text-[11px] text-zinc-400 h-48 overflow-y-auto space-y-1">
-              {logs.length === 0 && <div className="text-zinc-600">Waiting to start...</div>}
+          {/* Compact Telemetry Logs */}
+          <div className="glass-card p-4 space-y-2.5">
+            <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
+              <h3 className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
+                <Terminal className="h-3.5 w-3.5 text-[#66fcf1]" /> Automation Logs
+              </h3>
+              <span className="text-[10px] font-mono text-zinc-500 uppercase">{status}</span>
+            </div>
+            <div className="bg-[#06080d] border border-white/[0.06] rounded-xl p-3 font-mono text-[11px] text-zinc-400 h-36 overflow-y-auto space-y-1">
+              {logs.length === 0 && <div className="text-zinc-600">Ready — enter a prompt and click Generate Video.</div>}
               {logs.map((log, i) => (
                 <div key={i} className="border-b border-white/5 pb-1 mb-1 last:border-0 last:pb-0 last:mb-0">
                   <span className="text-[#66fcf1] opacity-75 mr-2">{">"}</span>
@@ -203,16 +231,40 @@ export default function VideoFXPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-8">
-          <div className="glass-card p-3 min-h-[500px] flex items-center justify-center relative overflow-hidden group">
-            {status === "idle" && !videoResult && (
-              <div className="text-zinc-500 flex flex-col items-center gap-3">
-                <Maximize className="h-10 w-10 opacity-30" />
-                <p className="text-sm font-semibold tracking-wider">ENTER A PROMPT TO START</p>
+        <div className="xl:col-span-7">
+          <div className="glass-card p-4 sm:p-5 min-h-[460px] lg:min-h-[540px] flex flex-col justify-between relative overflow-hidden">
+            {/* Monitor Top Bar */}
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/[0.06] text-[11px]">
+              <div className="flex items-center gap-2">
+                <span className={`h-2 w-2 rounded-full ${status === "running" ? "bg-[#66fcf1] animate-pulse" : status === "completed" ? "bg-emerald-400" : "bg-zinc-600"}`} />
+                <span className="font-bold text-zinc-300 uppercase tracking-wider">Cinema Viewport</span>
               </div>
-            )}
+              <div className="flex items-center gap-2 font-mono text-[10px] text-zinc-400">
+                <span className="px-2 py-0.5 rounded bg-white/[0.05] border border-white/[0.07]">{style}</span>
+                <span className="px-2 py-0.5 rounded bg-[#66fcf1]/10 text-[#66fcf1] border border-[#66fcf1]/25">{aspectRatio}</span>
+              </div>
+            </div>
 
-            {status === "running" && !browserFrame && (
+            <div className="flex-1 rounded-xl bg-[#05070b] border border-white/[0.06] flex items-center justify-center relative overflow-hidden min-h-[380px]">
+              {/* Subtle Cinema Viewfinder Corners */}
+              <div className="pointer-events-none absolute top-4 left-4 w-5 h-5 border-t-2 border-l-2 border-white/15 rounded-tl-sm" />
+              <div className="pointer-events-none absolute top-4 right-4 w-5 h-5 border-t-2 border-r-2 border-white/15 rounded-tr-sm" />
+              <div className="pointer-events-none absolute bottom-4 left-4 w-5 h-5 border-b-2 border-l-2 border-white/15 rounded-bl-sm" />
+              <div className="pointer-events-none absolute bottom-4 right-4 w-5 h-5 border-b-2 border-r-2 border-white/15 rounded-br-sm" />
+
+              {status === "idle" && !videoResult && (
+                <div className="text-center px-6 py-10 space-y-3 max-w-sm">
+                  <div className="mx-auto h-12 w-12 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-[#66fcf1]/70">
+                    <Maximize className="h-5 w-5" />
+                  </div>
+                  <p className="text-sm font-bold text-zinc-200 tracking-wide">Ready for Cinema Generation</p>
+                  <p className="text-xs text-zinc-500 leading-relaxed">
+                    Write a scene prompt or pick a starter preset on the left. Live frames and final rendered MP4 will stream directly into this viewport.
+                  </p>
+                </div>
+              )}
+
+              {status === "running" && !browserFrame && (
               <div className="text-[#66fcf1] flex flex-col items-center gap-4">
                 <Loader2 className="h-8 w-8 animate-spin opacity-75" />
                 <p className="text-xs font-bold tracking-widest uppercase animate-pulse">Launching Automation Browser...</p>
@@ -241,6 +293,7 @@ export default function VideoFXPage() {
                 </a>
               </div>
             )}
+            </div>
           </div>
         </div>
       </div>

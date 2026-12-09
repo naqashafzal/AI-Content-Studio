@@ -209,3 +209,10 @@ def test_frugal_local_first_cache_and_budget_cap(tmp_path):
     except Exception as e:
         assert "budget cap" in str(e).lower()
 
+
+def test_local_audio_voice_detection():
+    from server.core.local_audio import _detect_edge_voice
+    assert "Neural" in _detect_edge_voice("Hello world", "Kore")
+    assert _detect_edge_voice("یہ ایک ٹیسٹ ہے") == "ur-PK-AsadNeural"
+
+
