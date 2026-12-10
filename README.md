@@ -3,8 +3,9 @@
   <h3><strong>The Ultimate Open-Source, Local-First Autonomous AI Video Generator, Viral Shorts Clipper, AI Director &amp; Content Intelligence Platform</strong></h3>
   <p><em>Replace OpusClip, Descript, InVideo AI, VidIQ, and CapCut Pro with one self-hosted, privacy-first, multi-agent creative studio — engineered to run virtually free on local hardware with FrugalGPT credit-guard routing.</em></p>
 
-  [![Watch 11-Min Tutorial](https://img.shields.io/badge/Watch_Full_Tutorial-11_Min_Masterclass-FF0000?style=for-the-badge&logo=youtube)](https://youtu.be/h1srp5Txm4M)
-  [![YouTube](https://img.shields.io/badge/Subscribe_on-YouTube-FF0000?style=for-the-badge&logo=youtube)](https://www.youtube.com/@naqashai)
+  [![Watch Official Intro Film](https://img.shields.io/badge/▶_Watch_Intro_Film-3_Min_Live_Demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/F4_9YeXvIWU)
+  [![Watch 11-Min Masterclass](https://img.shields.io/badge/Full_Masterclass-11_Min_Deep_Dive-27272a?style=for-the-badge&logo=youtube&logoColor=FF0000)](https://youtu.be/h1srp5Txm4M)
+  [![YouTube](https://img.shields.io/badge/Subscribe-YouTube-FF0000?style=for-the-badge&logo=youtube)](https://www.youtube.com/@naqashai)
   [![Buy Me A Coffee](https://img.shields.io/badge/Buy_Me_A_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/naqash)
   [![Patreon](https://img.shields.io/badge/Support_on-Patreon-f96854?style=for-the-badge&logo=patreon)](https://www.patreon.com/c/naqashafzal)
   [![Instagram](https://img.shields.io/badge/Follow_on-Instagram-E4405F?style=for-the-badge&logo=instagram)](https://www.instagram.com/naqashafzal/)
@@ -20,7 +21,7 @@
 
 ## 🧭 Quick Navigation
 
-- [Full Video Tutorial & Feature Walkthrough (11 Min)](#-full-video-tutorial--complete-feature-walkthrough-11-min)
+- [Official Intro Film & Live Walkthrough (3 Min)](#-official-intro-film--live-walkthrough)
 - [Why AI Content Studio Pro v3.0?](#-why-ai-content-studio-pro-v30)
 - [Studio Showcase (Screenshots)](#-studio-showcase-cinema-obsidian-pro-ui)
 - [How It Works (Architecture & Autonomous Pipeline)](#-how-the-entire-app-works-architecture--flow)
@@ -38,33 +39,59 @@
 
 ---
 
-## 🎥 Full Video Tutorial & Complete Feature Walkthrough (11 Min)
+## 🎬 Official Intro Film & Live Walkthrough
 
-Watch the complete step-by-step walkthrough — starting from **downloading on GitHub and installing locally in 3 minutes** all the way through **live demos of all 15 AI workspaces**:
+> **Stop paying \$168+/month for OpusClip, InVideo AI, CapCut Pro, Runway, and Descript.** Watch **AI Content Studio Pro v3.0** install in 3 minutes and run **live APIs locally** — grounded trend scanning, 5-persona retention testing + 1-click auto-fix, autonomous storyboards, multilingual dubbing, and 1-click MCP bots:
 
 <div align="center">
-  <a href="https://youtu.be/h1srp5Txm4M" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.youtube.com/vi/h1srp5Txm4M/maxresdefault.jpg" alt="Watch AI Content Studio Pro v3.0 Complete 11-Minute Installation & Feature Walkthrough on YouTube" width="90%" />
+  <a href="https://youtu.be/F4_9YeXvIWU" target="_blank" rel="noopener noreferrer">
+    <img src="docs/screenshots/launch-video-thumbnail.png" alt="Watch AI Content Studio Pro v3.0 Official Intro Film — Stop Paying $168/mo, 100% Free Open-Source AI Video Studio" width="92%" />
   </a>
   <br />
   <br />
+  <a href="https://youtu.be/F4_9YeXvIWU" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.shields.io/badge/▶_WATCH_INTRO_FILM-AI_Content_Studio_Pro_v3.0_(3:02)-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch Official Intro Film on YouTube" />
+  </a>
+  &nbsp;&nbsp;
   <a href="https://youtu.be/h1srp5Txm4M" target="_blank" rel="noopener noreferrer">
-    <img src="https://img.shields.io/badge/▶_WATCH_ON_YOUTUBE-AI_Content_Studio_Pro_v3.0_Masterclass_(11:28)-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch on YouTube" />
+    <img src="https://img.shields.io/badge/▶_FULL_MASTERCLASS-Complete_11_Min_Walkthrough-18181b?style=for-the-badge&logo=youtube&logoColor=FF0000" alt="Watch 11-Minute Deep-Dive Masterclass" />
   </a>
 </div>
 
 <br />
 
-| Timestamp | Chapter | What's Covered Live |
+| Timestamp | Chapter | What's Running Live |
 | :--- | :--- | :--- |
-| [**0:00**](https://youtu.be/h1srp5Txm4M?t=0) | **1. GitHub Download & Complete Install** | Cloning from GitHub (`<> Code` / ZIP), `.venv`, `requirements.txt` + `edge-tts`, `npm ci`, and 1-click `start.bat` |
-| [**2:45**](https://youtu.be/h1srp5Txm4M?t=165) | **2. Studio Command Center** | Live `localhost:3000` launch, render telemetry, active queue, and all 15 Production Suites |
-| [**3:34**](https://youtu.be/h1srp5Txm4M?t=214) | **3. Zero-Cost Local-First & Diagnostics** | Free-tier API setup, live 12-engine *Test All Connections*, Ollama Cascade, 24h Cache, USD Cap & Brand Kit |
-| [**5:01**](https://youtu.be/h1srp5Txm4M?t=301) | **4. AI Intelligence Hub & Bot Bridge** | Live breakout trend scan, Viral Outlier Radar, Thumbnail Lab, 10-platform Repurposing & 1-click MCP Bot Bridge |
-| [**6:25**](https://youtu.be/h1srp5Txm4M?t=385) | **5. Retention Lab & Continuity Vault** | Live 5-persona audience drop-off simulation, 1-click Hook Auto-Fix & persistent Series Continuity Bibles |
-| [**7:25**](https://youtu.be/h1srp5Txm4M?t=445) | **6. Global Multilingual Dubbing Studio** | Cultural script adaptation & `$0` neural voiceovers across 8 languages (Urdu, Arabic, Spanish, Hindi & more) |
-| [**8:03**](https://youtu.be/h1srp5Txm4M?t=483) | **7. Core Production Workspaces** | Quick Creator, Autonomous AI Director, Git-Style Timeline Branching, VideoFX Flow, Magic Clipper 3.0 & Auto-Pilot |
-| [**10:25**](https://youtu.be/h1srp5Txm4M?t=625) | **8. History, GPU Utilities & Publish SEO** | Project History, FFmpeg GPU Media Utilities, YouTube/Shorts SEO & Chapter Export Packs |
+| [**0:00**](https://youtu.be/F4_9YeXvIWU?t=0) | **Intro** | What if research, scripting, editing, dubbing & captions just happened locally? |
+| [**0:26**](https://youtu.be/F4_9YeXvIWU?t=26) | **Download from GitHub** | Grabbing the MIT open-source repository via `<> Code` / ZIP |
+| [**0:31**](https://youtu.be/F4_9YeXvIWU?t=31) | **3-Minute Local Install** | `git clone` → `.venv` → `pip install` → `npm ci` → `start.bat` |
+| [**0:45**](https://youtu.be/F4_9YeXvIWU?t=45) | **Command Center Dashboard** | Live `localhost:3000` launch across all 15 Production Suites |
+| [**0:55**](https://youtu.be/F4_9YeXvIWU?t=55) | **AI Intelligence Hub (Live Scan)** | Real web-grounded breakout trends, velocity scores & cited sources |
+| [**1:18**](https://youtu.be/F4_9YeXvIWU?t=78) | **Retention Lab + 1-Click Auto-Fix** | 5 synthetic viewer personas, drop-off curve & instant hook rewrite |
+| [**1:30**](https://youtu.be/F4_9YeXvIWU?t=90) | **Autonomous AI Director** | Multi-scene storyboard generation, self-healing QA & timeline branching |
+| [**1:53**](https://youtu.be/F4_9YeXvIWU?t=113) | **Magic Clipper 3.0** | Peak moment detection, vertical `9:16` reframing & word-level captions |
+| [**2:04**](https://youtu.be/F4_9YeXvIWU?t=124) | **Global Multilingual Dubbing** | Culturally native Urdu, Spanish, Arabic & Hindi packs + `$0` Edge-TTS |
+| [**2:14**](https://youtu.be/F4_9YeXvIWU?t=134) | **Local-First Engine & Diagnostics** | Live 12-engine health check, Ollama Cascade, 24h Cache & USD Budget Cap |
+| [**2:38**](https://youtu.be/F4_9YeXvIWU?t=158) | **1-Click MCP Bot Bridge** | Plugging ChatGPT, Claude, Grok & Antigravity straight into your studio |
+
+<details>
+<summary><strong>📚 Prefer the 11-Minute Step-by-Step Deep-Dive Masterclass? Click to expand chapters</strong></summary>
+<br />
+
+Watch the extended 11-minute walkthrough here: [**AI Content Studio Pro v3.0 — Complete 11-Minute Masterclass**](https://youtu.be/h1srp5Txm4M)
+
+| Timestamp | Chapter |
+| :--- | :--- |
+| [**0:00**](https://youtu.be/h1srp5Txm4M?t=0) | 1. GitHub Download & Complete 4-Step Installation |
+| [**2:45**](https://youtu.be/h1srp5Txm4M?t=165) | 2. Studio Command Center (`localhost:3000`) |
+| [**3:34**](https://youtu.be/h1srp5Txm4M?t=214) | 3. Zero-Cost Local-First Cascade, Live Diagnostics & Brand Kit |
+| [**5:01**](https://youtu.be/h1srp5Txm4M?t=301) | 4. AI Intelligence Hub, Viral Outlier Radar & MCP Bot Bridge |
+| [**6:25**](https://youtu.be/h1srp5Txm4M?t=385) | 5. Audience Retention Lab & Series Continuity Vault |
+| [**7:25**](https://youtu.be/h1srp5Txm4M?t=445) | 6. Global Multilingual Dubbing Studio (8 Languages) |
+| [**8:03**](https://youtu.be/h1srp5Txm4M?t=483) | 7. Quick Creator, Director, VideoFX Flow, Magic Clipper & Auto-Pilot |
+| [**10:25**](https://youtu.be/h1srp5Txm4M?t=625) | 8. Project History, GPU Media Utilities & Publish SEO |
+
+</details>
 
 ---
 
