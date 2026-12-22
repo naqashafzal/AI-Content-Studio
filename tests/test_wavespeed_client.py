@@ -154,3 +154,28 @@ def test_gateway_uses_correct_endpoint_and_preserves_custom_model(tmp_path):
         assert provider.generate_text("test") == "local fixture"
     assert post.call_args.args[0] == "https://llm.wavespeed.ai/v1/chat/completions"
     assert post.call_args.kwargs["json"]["model"] == "custom/text"
+
+
+def test_tools_tts_auto_selects_wavespeed_voice_without_gemini(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from server.routers import tools
+    app = FastAPI()
+    app.include_router(tools.router, prefix="/api/tools")
+    monkeypatch.setattr(tools, "TOOLS_DIR", str(tmp_path))
+    monkeypatch.setattr(tools, "load_config", lambda: {
+        "WAVESPEED_API_KEY": "fake", "WAVESPEED_AUDIO_MODEL": "verified/custom-tts"
+    })
+    client = TestClient(app)
+    submit = _json_response({"data": {"id": "pred123"}})
+    result = _json_response({"data": {"status": "completed", "outputs": ["https://cdn.example.com/a.mp3"]}})
+    audio = MagicMock(content=b"audio-fixture")
+    with patch("api_clients.requests.post", return_value=submit) as post, \
+            patch("api_clients.requests.get", side_effect=[result, audio]):
+        response = client.post("/api/tools/tts", json={"text": "test"})
+        assert response.status_code == 200, response.text
+        assert post.call_args.args[0].endswith("/verified/custom-tts")
+        assert post.call_args.kwargs["json"]["voice_id"] == "Brian"
+        rejected = client.post("/api/tools/tts", json={"text": "test", "voice": "Kore"})
+        assert rejected.status_code == 400
+        post.assert_called_once()
