@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a new capability or workflow improvement.
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What creator workflow would this improve?
+      description: Describe the problem or opportunity and why current features do not cover it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested solution
+      description: Explain how it might work, including alternatives and tradeoffs.
+    validations:
+      required: true
+  - type: textarea
+    id: providers
+    attributes:
+      label: External services, cost, and privacy (if applicable)
+      description: Link official docs and explain if the feature requires account credentials, adds fees, sends content outside the machine, or can be optional.

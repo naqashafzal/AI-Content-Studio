@@ -541,7 +541,7 @@ class Pipeline:
                         image_prompt = self.google_client.generate_image_prompt_for_segment(self.config.get("CONTENT_STYLE"), topic, segment_text, self.config.get("IMAGE_PROMPT_STYLE", ""))
                         try:
                             if self.config.get("IMAGE_ENGINE") == "WaveSpeed AI":
-                                self.wavespeed_client.text_to_image(self.config.get("WAVESPEED_IMAGE_MODEL"), image_prompt, image_output_path)
+                                self.wavespeed_client.text_to_image(self.config.get("WAVESPEED_IMAGE_MODEL"), image_prompt, image_output_path, self.config.get("VIDEO_ASPECT_RATIO", "16:9"))
                             else:
                                 self.google_client.gemini_nanobanana_image(image_prompt, image_output_path)
                             generated_images_with_times.append((i, image_output_path))

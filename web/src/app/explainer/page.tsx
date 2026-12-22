@@ -184,7 +184,7 @@ export default function ExplainerModePage() {
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-zinc-500 mb-1.5 uppercase tracking-wider">TTS Engine</label>
-                    <select value={audioEngine} onChange={e => setAudioEngine(e.target.value)} disabled={status === "processing"} className="modern-select text-sm py-2">
+                    <select value={audioEngine} onChange={e => { setAudioEngine(e.target.value); setVoice(e.target.value === "Gemini API" ? "Kore" : "Brian"); }} disabled={status === "processing"} className="modern-select text-sm py-2">
                       <option value="WaveSpeed AI (ElevenLabs)" className="bg-black">ElevenLabs (Pro)</option>
                       <option value="Gemini API" className="bg-black">Gemini (Fast)</option>
                     </select>
@@ -202,7 +202,7 @@ export default function ExplainerModePage() {
                       <select value={voice} onChange={e => setVoice(e.target.value)} disabled={status === "processing"} className="modern-select text-sm py-2">
                         <option value="Brian" className="bg-black">Brian (Deep)</option>
                         <option value="Drew" className="bg-black">Drew (News)</option>
-                        <option value="Rachel" className="bg-black">Rachel (Calm)</option>
+                        <option value="Bella" className="bg-black">Bella (Warm)</option>
                         <option value="Callum" className="bg-black">Callum (Epic)</option>
                       </select>
                     )}

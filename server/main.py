@@ -99,7 +99,11 @@ def login(request: Request, token: str = Form(...)):
     origin = request.headers.get("origin")
     if origin and origin.rstrip("/") not in allowed_origins + [str(request.base_url).rstrip("/")]:
         raise HTTPException(403, "Invalid origin")
-    response = RedirectResponse("/", status_code=303)
+    # Preserve the browser form redirect; API clients can opt into JSON so a
+    # request to an explicit backend URL does not follow the redirect to /.
+    response = (JSONResponse({"message": "Signed in"})
+                if "application/json" in request.headers.get("accept", "").lower()
+                else RedirectResponse("/", status_code=303))
     response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="strict",
                         secure=os.getenv("STUDIO_SECURE_COOKIES", "true").lower() == "true", max_age=43200)
     return response
@@ -156,7 +160,7 @@ def health_check():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("server.main:app", host="0.0.0.0", port=8008, reload=False)
+    uvicorn.run("server.main:app", host="127.0.0.1", port=8008, reload=False)
 
 @app.post("/api/jobs/{job_id}/retry")
 def retry_job(job_id: str):

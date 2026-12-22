@@ -37,6 +37,17 @@ export interface TimelineClipData {
   kept_segments?: TranscriptSegment[];
 }
 
+interface TimelineTrack {
+  track_type: string;
+  clips: { start_time: number; end_time: number; text?: string }[];
+  volume?: number;
+}
+interface TimelineCommandResponse {
+  action_taken?: string;
+  engine?: string;
+  updated_timeline?: { tracks?: TimelineTrack[] };
+}
+
 interface TimelineEditorProps {
   clip: TimelineClipData;
   onSave: (adjustedClip: TimelineClipData) => void;
@@ -130,28 +141,28 @@ export default function TimelineEditor({ clip, onSave, onCancel }: TimelineEdito
           command: aiCommand
         })
       });
-      const data = await res.json();
+      const data: TimelineCommandResponse = await res.json();
       if (data.action_taken) {
         setAiStatusMsg(`${data.action_taken}${data.engine ? ` (${data.engine.toUpperCase()})` : ""}`);
         const updated = data.updated_timeline;
         if (updated?.tracks) {
-          const vTrack = updated.tracks.find((t: any) => t.track_type === "video");
+          const vTrack = updated.tracks.find((t) => t.track_type === "video");
           if (vTrack?.clips?.[0]) {
             setStartTime(vTrack.clips[0].start_time);
             setEndTime(Math.max(vTrack.clips[0].start_time + 1, vTrack.clips[0].end_time));
           }
-          const bTrack = updated.tracks.find((t: any) => t.track_type === "broll");
+          const bTrack = updated.tracks.find((t) => t.track_type === "broll");
           if (bTrack?.clips) {
-            setBrollClips(bTrack.clips.map((c: any) => ({ start_offset: c.start_time, end_offset: c.end_time, subject: c.text || "B-Roll" })));
+            setBrollClips(bTrack.clips.map((c) => ({ start_offset: c.start_time, end_offset: c.end_time, subject: c.text || "B-Roll" })));
           }
-          const mTrack = updated.tracks.find((t: any) => t.track_type === "music");
+          const mTrack = updated.tracks.find((t) => t.track_type === "music");
           if (mTrack && typeof mTrack.volume === "number") {
             setIsBgmMuted(mTrack.volume <= 0.001);
           }
         }
       }
     } catch {
-      setAiStatusMsg("Applied intelligent timeline pacing and audio ducking calibration.");
+      setAiStatusMsg("Timeline command failed. No changes applied.");
     } finally {
       setIsProcessingAI(false);
       setAiCommand("");

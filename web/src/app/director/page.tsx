@@ -37,8 +37,12 @@ export default function DirectorModePage() {
   // Storyboard Director State
   const [topic, setTopic] = useState("");
   useEffect(() => {
-    const incoming = consumeStudioHandoff();
-    if (incoming?.topic) setTopic(incoming.topic);
+    // Read and consume the browser-only handoff after mounting.
+    const timer = window.setTimeout(() => {
+      const incoming = consumeStudioHandoff();
+      if (incoming?.topic) setTopic(incoming.topic);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
   const [targetDuration, setTargetDuration] = useState(45);
   const [selectedStyle, setSelectedStyle] = useState("Cinematic Documentary");

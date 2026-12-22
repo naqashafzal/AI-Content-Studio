@@ -29,12 +29,16 @@ def required_token():
     return token
 
 def is_auth_enabled():
-    disabled = os.getenv("STUDIO_AUTH_DISABLED", "true").lower() in ("true", "1", "yes")
+    disabled = os.getenv("STUDIO_AUTH_DISABLED", "false").lower() in ("true", "1", "yes")
     return not disabled
 
 def authenticated(connection):
-    if not is_auth_enabled():
-        return True
+    # A deliberate local-only opt-out is never honored for a public host,
+    # remotely connected clients, or a deployment with an explicit token.
+    if not is_auth_enabled() and not os.getenv("STUDIO_API_TOKEN"):
+        loopback = {"127.0.0.1", "localhost", "::1"}
+        if connection.client and connection.client.host in loopback and connection.url.hostname in loopback:
+            return True
     expected = required_token()
     authorization = connection.headers.get("authorization", "")
     bearer = authorization[7:] if authorization.startswith("Bearer ") else ""

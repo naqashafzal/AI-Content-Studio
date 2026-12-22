@@ -100,32 +100,38 @@ def convert_aspect_ratio(
 
 class TTSRequest(BaseModel):
     text: str
-    voice: str = "Kore"
+    voice: str = "Auto"
 
 @router.post("/tts")
 def generate_tts(req: TTSRequest):
     try:
         if not req.text or not req.text.strip():
-            raise ValueError("Text is required for speech generation.")
+            raise HTTPException(status_code=400, detail="Text is required for speech generation.")
 
         config = load_config()
         ws_key = config.get("WAVESPEED_API_KEY") or config.get("WAVESPEED_AI_KEY") or ""
         gemini_key = config.get("GEMINI_API_KEY", "")
 
-        # Route to Gemini TTS if voice is a Gemini voice and Gemini key is available, else WaveSpeed TTS
-        if gemini_key and (req.voice in GEMINI_VOICES or not ws_key):
+        voice = req.voice.strip() or "Auto"
+        if voice == "Auto":
+            voice = "Kore" if gemini_key else "Brian"
+        if not gemini_key and not ws_key:
+            raise HTTPException(status_code=400, detail="Set GEMINI_API_KEY or WAVESPEED_API_KEY in Settings.")
+        if voice in GEMINI_VOICES:
+            if not gemini_key:
+                raise HTTPException(status_code=400, detail="This voice requires a Gemini key. Choose Auto or a WaveSpeed voice.")
             filename = f"tts_{uuid.uuid4().hex}.wav"
             out_path = os.path.join(TOOLS_DIR, filename)
             g_client = GoogleClient(config)
-            g_client.generate_tts(req.text, out_path, {"SPEAKER1": req.voice, "CONTENT_STYLE": "Narration"})
+            g_client.generate_tts(req.text, out_path, {"SPEAKER1": voice, "CONTENT_STYLE": "Narration"})
         elif ws_key:
             filename = f"tts_{uuid.uuid4().hex}.mp3"
             out_path = os.path.join(TOOLS_DIR, filename)
             tts_client = WaveSpeedClient(ws_key)
-            audio_model = config.get("WAVESPEED_AUDIO_MODEL", "elevenlabs/text-to-speech")
-            tts_client.generate_speech(req.text, req.voice, out_path, model_id=audio_model)
+            audio_model = config.get("WAVESPEED_AUDIO_MODEL") or "elevenlabs/multilingual-v2"
+            tts_client.generate_speech(req.text, voice, out_path, model_id=audio_model)
         else:
-            raise ValueError("No TTS API key configured. Please set GEMINI_API_KEY or WAVESPEED_API_KEY in Settings.")
+            raise HTTPException(status_code=400, detail="This voice requires a WaveSpeed key. Choose Auto or a Gemini voice.")
 
         return {"message": "Audio generated successfully", "path": out_path.replace("\\", "/")}
     except HTTPException:

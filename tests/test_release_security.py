@@ -29,6 +29,34 @@ def test_default_auth_and_cookie_session():
         browser.delete("/api/session")
         assert browser.get("/api/config").status_code == 401
 
+def test_explicit_auth_opt_out_remains_local_only(monkeypatch):
+    monkeypatch.setenv("STUDIO_AUTH_DISABLED", "true")
+    local = TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000))
+    # Managed deployments with a configured token always require it.
+    assert local.get("/api/config").status_code == 401
+    monkeypatch.delenv("STUDIO_API_TOKEN")
+    assert local.get("/api/config").status_code == 200
+    assert TestClient(app, base_url="http://localhost", client=("192.0.2.8", 50000)).get("/api/config").status_code == 401
+    assert TestClient(app, base_url="http://untrusted.example", client=("127.0.0.1", 50000)).get("/api/config").status_code == 401
+
+
+def test_json_sign_in_does_not_redirect():
+    with TestClient(app) as browser:
+        response = browser.post("/api/session", data={"token": "test-suite-token"}, headers={"Accept": "application/json"}, follow_redirects=False)
+        assert response.status_code == 200
+        assert response.json()["message"] == "Signed in"
+        assert browser.get("/api/config").status_code == 200
+
+
+def test_production_cookie_secure_by_default(monkeypatch):
+    monkeypatch.delenv("STUDIO_SECURE_COOKIES")
+    with TestClient(app, base_url="https://studio.example") as browser:
+        response = browser.post("/api/session", data={"token": "test-suite-token"}, follow_redirects=False)
+        assert response.status_code == 303
+        assert "Secure" in response.headers["set-cookie"]
+        assert browser.get("/api/config").status_code == 200
+
+
 def test_websocket_requires_auth_and_origin():
     job_id = create_job("websocket security")
     with pytest.raises(WebSocketDisconnect):

@@ -6,11 +6,11 @@ This guide will walk you through the complete installation process from scratch,
 
 Before touching the code, you need to ensure three core dependencies are installed on your computer:
 
-### 1. Python 3.10+
+### 1. Python 3.12
 - **Windows:** Download from [python.org](https://www.python.org/downloads/). During the installer, **ensure you check the box that says "Add Python to PATH"**.
 - **Mac:** Install via Homebrew: `brew install python`
 
-### 2. Node.js (v18+)
+### 2. Node.js (v22+)
 - Download and install the LTS version from [nodejs.org](https://nodejs.org/). This will install both `node` and `npm`.
 
 ### 3. FFmpeg (Crucial Step)
@@ -75,7 +75,7 @@ The frontend provides the sleek UI and dashboard to control the AI tools.
    ```
 3. Install the Node modules:
    ```bash
-   npm install
+   npm ci
    ```
 
 ---
@@ -85,7 +85,10 @@ The frontend provides the sleek UI and dashboard to control the AI tools.
 To run AI Content Studio, you need to run **both** servers simultaneously.
 
 **Terminal 1 (Backend):**
-Ensure your virtual environment is active (you should see `(.venv)` in the prompt), then run:
+Ensure your virtual environment is active (you should see `(.venv)` in the prompt).
+For local HTTP only, set `STUDIO_SECURE_COOKIES=false` (Windows CMD:
+`set STUDIO_SECURE_COOKIES=false`; PowerShell: `$env:STUDIO_SECURE_COOKIES="false"`;
+macOS/Linux: `export STUDIO_SECURE_COOKIES=false`). Then run:
 ```bash
 python server/main.py
 ```
@@ -94,7 +97,7 @@ python server/main.py
 **Terminal 2 (Frontend):**
 Navigate to the `web` folder, then run:
 ```bash
-npm run dev
+npm run dev -- --hostname 127.0.0.1
 ```
 *(The frontend runs on http://localhost:3000)*
 
@@ -103,8 +106,8 @@ npm run dev
 ## Step 5: Setting Up Your API Keys
 
 1. Open your browser and go to `http://localhost:3000`.
-2. Click on the **Settings** tab in the sidebar.
-3. Paste in your **Google Gemini API Key** (You can get a free one from [Google AI Studio](https://aistudio.google.com/)).
+2. On the sign-in page, privately copy the token from `data/studio-token` in the repository root (or use your configured `STUDIO_API_TOKEN`).
+3. Open **Settings** and paste in your **Google Gemini API Key** (You can get a free one from [Google AI Studio](https://aistudio.google.com/)).
 4. Click **Save Settings**.
 
 **🎉 You're all set! Head over to the Magic Clipper or Podcast Studio tabs to start creating viral AI content!**

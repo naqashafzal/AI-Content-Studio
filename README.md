@@ -387,8 +387,8 @@ Interactive Swagger docs are live at **`http://localhost:8008/docs`** when runni
 ## 🚀 Getting Started
 
 ### Prerequisites
-1. **Python 3.10+** (Python 3.12 recommended — check *"Add Python to PATH"*)
-2. **Node.js 20+** &amp; npm
+1. **Python 3.12** (matches pinned runtime — check *"Add Python to PATH"*)
+2. **Node.js 22+** &amp; npm
 3. **FFmpeg** installed and on your system PATH:
    * *Windows:* `winget install Gyan.FFmpeg`
    * *macOS:* `brew install ffmpeg`
@@ -411,7 +411,6 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
-pip install edge-tts
 
 # 3. Setup the Next.js Frontend
 cd web
@@ -425,17 +424,24 @@ cd ..
 ```cmd
 start.bat
 ```
-Verifies Python, Node.js, and FFmpeg, launches both the FastAPI backend (`http://localhost:8008`) and Next.js frontend (`http://localhost:3000`), and opens your browser automatically.
+Verifies Python, Node.js, and FFmpeg, installs pinned dependencies, launches both the FastAPI backend (`http://localhost:8008`) and Next.js frontend (`http://localhost:3000`), and opens your browser automatically. On first sign-in, use the private token in `data/studio-token` (or your configured `STUDIO_API_TOKEN`).
 
 #### 🛠️ Manual Launch (Windows / macOS / Linux)
 ```bash
+# For local HTTP only: set STUDIO_SECURE_COOKIES=false first
+# CMD: set STUDIO_SECURE_COOKIES=false
+# PowerShell: $env:STUDIO_SECURE_COOKIES="false"
+# macOS/Linux: export STUDIO_SECURE_COOKIES=false
 # Terminal 1 — FastAPI Backend (:8008)
 python server/main.py
 
 # Terminal 2 — Next.js Frontend (:3000)
 cd web
-npm run dev
+npm run dev -- --hostname 127.0.0.1
 ```
+
+Open http://localhost:3000 and sign in using the private token in `data/studio-token`.
+See [DEPLOYMENT.md](DEPLOYMENT.md) for production HTTPS configuration.
 
 #### 🐳 Docker Compose
 ```bash

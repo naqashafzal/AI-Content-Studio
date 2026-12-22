@@ -3,7 +3,7 @@
 import { apiFetch } from "@/lib/api";
 
 import { useState, useEffect } from "react";
-import { Play, Square, CheckCircle2, Loader2, Film, Settings, Zap, Ghost, Rocket, Landmark, ShoppingBag, Sparkles } from "lucide-react";
+import { Play, Square, CheckCircle2, Loader2, Settings, Zap, Ghost, Rocket, Landmark, ShoppingBag, Sparkles } from "lucide-react";
 import { TabSelect } from "@/components/TabSelect";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { useConfig } from "@/context/ConfigContext";
@@ -298,7 +298,7 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
                   {audioEngine === "Gemini API" ? (
                     <TabSelect options={["Kore", "Fenrir", "Charon", "Aoede", "Puck"]} value={voice} onChange={setVoice} />
                   ) : (
-                    <input type="text" value={elevenVoice} onChange={e => setElevenVoice(e.target.value)} placeholder="e.g. Brian, Rachel, or ID" className="modern-input" />
+                    <input type="text" value={elevenVoice} onChange={e => setElevenVoice(e.target.value)} placeholder="e.g. Brian, Bella, or ID" className="modern-input" />
                   )}
                 </div>
               </div>

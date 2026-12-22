@@ -49,7 +49,10 @@ Use Python 3.12, Node 22+, and FFmpeg. Install `requirements.lock` and run
 then start the backend on port 8008 and the frontend on port 3000. Next.js proxies
 `/api/` to `127.0.0.1:8008`. Set `CORS_ORIGINS=http://localhost:3000` when needed.
 When `STUDIO_API_TOKEN` is unset, a private token is generated in
-`data/studio-token`; use it at `/login`. Authentication is never disabled.
+`data/studio-token`; use it at `/login`. Authentication is enabled by default. A deliberately configured
+`STUDIO_AUTH_DISABLED=true` is honored only when the client and requested hostname
+are loopback addresses and no explicit `STUDIO_API_TOKEN` is set. Never configure
+that opt-out behind a reverse proxy, tunnel, shared machine, or network listener.
 
 For a backend elsewhere, set `STUDIO_BACKEND_URL` before building Next.js. The
 Compose reverse proxy routes WebSockets directly; use that proxy if a development
@@ -80,7 +83,7 @@ worker threads. Shutdown waits for workers before releasing the process lock.
 ```sh
 pip install -r requirements.lock
 pip check
-pytest tests/ -q
+python -m pytest tests/ -q
 cd web
 npm ci
 npm run lint

@@ -22,7 +22,7 @@ export default function ToolsPage() {
 
   // TTS State
   const [ttsText, setTtsText] = useState("");
-  const [ttsVoice, setTtsVoice] = useState("Kore");
+  const [ttsVoice, setTtsVoice] = useState("Auto");
   const [ttsStatus, setTtsStatus] = useState("idle");
   const [ttsResult, setTtsResult] = useState("");
 
@@ -241,7 +241,10 @@ export default function ToolsPage() {
               <div>
                 <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Voice Profile</label>
                 <select value={ttsVoice} onChange={e => setTtsVoice(e.target.value)} className="modern-select">
-                  <option className="bg-black" value="Kore">Kore (Standard Male)</option>
+                  <option className="bg-black" value="Auto">Auto (configured provider)</option>
+                  <option className="bg-black" value="Brian">Brian (WaveSpeed)</option>
+                  <option className="bg-black" value="Bella">Bella (WaveSpeed)</option>
+                  <option className="bg-black" value="Kore">Kore (Gemini)</option>
                   <option className="bg-black" value="Aoede">Aoede (Standard Female)</option>
                   <option className="bg-black" value="Charon">Charon (Deep/Gritty Male)</option>
                   <option className="bg-black" value="Fenrir">Fenrir (Hype Male)</option>

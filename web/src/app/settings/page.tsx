@@ -7,9 +7,21 @@ import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { useConfig } from "@/context/ConfigContext";
 import { apiFetch, API_BASE_URL } from "@/lib/api";
 
+interface EngineHealthCheck {
+  id: string;
+  name: string;
+  ready: boolean;
+  detail: string;
+}
+interface EngineHealth {
+  ready_count: number;
+  total_count: number;
+  checks: EngineHealthCheck[];
+}
+
 export default function SettingsPage() {
   const { config, updateConfig, saveConfig, status: contextStatus } = useConfig();
-  const [healthData, setHealthData] = useState<any | null>(null);
+  const [healthData, setHealthData] = useState<EngineHealth | null>(null);
   const [testingHealth, setTestingHealth] = useState(false);
 
   const runHealthCheck = async () => {
@@ -101,7 +113,7 @@ export default function SettingsPage() {
                 <span className="font-mono font-bold text-[#66fcf1]">{healthData.ready_count} / {healthData.total_count} Ready</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {(healthData.checks || []).map((c: any) => (
+                {(healthData.checks || []).map((c) => (
                   <div key={c.id} className={`p-3 rounded-xl border text-xs flex items-start justify-between gap-2 ${c.ready ? "bg-emerald-500/[0.06] border-emerald-500/25" : "bg-black/35 border-white/[0.06]"}`}>
                     <div className="min-w-0">
                       <div className="font-bold text-white truncate">{c.name}</div>
@@ -390,15 +402,15 @@ export default function SettingsPage() {
               </div>
               <div className="space-y-1">
                 <label className="block text-[11px] font-semibold text-zinc-400">Image Model</label>
-                <input type="text" value={config.WAVESPEED_IMAGE_MODEL || ""} onChange={e => updateConfig("WAVESPEED_IMAGE_MODEL", e.target.value)} className="modern-input" placeholder="black-forest-labs/flux-1.1-pro-ultra" />
+                <input type="text" value={config.WAVESPEED_IMAGE_MODEL || ""} onChange={e => updateConfig("WAVESPEED_IMAGE_MODEL", e.target.value)} className="modern-input" placeholder="bytedance/seedream-v5.5" />
               </div>
               <div className="space-y-1">
                 <label className="block text-[11px] font-semibold text-zinc-400">Video Model</label>
-                <input type="text" value={config.WAVESPEED_VIDEO_MODEL || ""} onChange={e => updateConfig("WAVESPEED_VIDEO_MODEL", e.target.value)} className="modern-input" placeholder="wavespeed-ai/ltx-2.3-text-to-video" />
+                <input type="text" value={config.WAVESPEED_VIDEO_MODEL || ""} onChange={e => updateConfig("WAVESPEED_VIDEO_MODEL", e.target.value)} className="modern-input" placeholder="alibaba/wan-3.0/text-to-video" />
               </div>
               <div className="space-y-1">
                 <label className="block text-[11px] font-semibold text-zinc-400">Audio/Voice Model</label>
-                <input type="text" value={config.WAVESPEED_AUDIO_MODEL || ""} onChange={e => updateConfig("WAVESPEED_AUDIO_MODEL", e.target.value)} className="modern-input" placeholder="elevenlabs/text-to-speech" />
+                <input type="text" value={config.WAVESPEED_AUDIO_MODEL || ""} onChange={e => updateConfig("WAVESPEED_AUDIO_MODEL", e.target.value)} className="modern-input" placeholder="elevenlabs/multilingual-v2" />
               </div>
             </div>
           </div>

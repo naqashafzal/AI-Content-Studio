@@ -59,10 +59,14 @@ export default function RetentionLabPage() {
   const [scriptText, setScriptText] = useState("");
 
   useEffect(() => {
-    const incoming = consumeStudioHandoff();
-    if (incoming?.topic) setTopic(incoming.topic);
-    if (incoming?.script) setScriptText(incoming.script);
-    if (incoming?.platform) setPlatform(incoming.platform);
+    // Read and consume the browser-only handoff after mounting.
+    const timer = window.setTimeout(() => {
+      const incoming = consumeStudioHandoff();
+      if (incoming?.topic) setTopic(incoming.topic);
+      if (incoming?.script) setScriptText(incoming.script);
+      if (incoming?.platform) setPlatform(incoming.platform);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
   const [loading, setLoading] = useState(false);
   const [fixing, setFixing] = useState(false);
@@ -103,8 +107,8 @@ export default function RetentionLabPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Simulation failed");
       setResult(data);
-    } catch (err: any) {
-      setError(err.message || "Retention simulation failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Retention simulation failed");
     } finally {
       setLoading(false);
     }
@@ -129,8 +133,8 @@ export default function RetentionLabPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Auto-fix failed");
       setAutofix(data);
-    } catch (err: any) {
-      setError(err.message || "Auto-fix failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Auto-fix failed");
     } finally {
       setFixing(false);
     }
