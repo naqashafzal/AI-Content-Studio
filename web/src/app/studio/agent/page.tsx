@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch, API_BASE_URL } from "@/lib/api";
 import { saveStudioHandoff } from "@/lib/handoff";
 import {
+  type LucideIcon,
   Brain,
   TrendingUp,
   Search,
@@ -21,6 +22,52 @@ import {
   Plus,
 } from "lucide-react";
 
+interface TrendOpportunity {
+  title: string;
+  opportunity_score: number;
+  why_it_works: string;
+  grounded: boolean;
+  velocity_score: number;
+  competition_estimate: string;
+  source_url?: string | null;
+}
+interface ResearchLedger {
+  summary: string;
+  facts_ledger: { claim: string; source_reference: string; confidence: number; source_url?: string | null }[];
+}
+interface PackagingBundle {
+  title_variants: { title: string; angle: string; predicted_ctr_score: number }[];
+  pinned_comment: string;
+  thumbnail_concepts: { concept_name: string; overlay_text: string; predicted_ctr_score: number; visual_prompt: string; why_it_clicks: string }[];
+}
+interface OmnichannelPack {
+  x_thread: string[];
+  linkedin_post: string;
+  short_hooks: string[];
+  newsletter_summary: string;
+  instagram_caption: string;
+}
+interface ChannelBrain {
+  snapshots_analyzed: number;
+  avg_ctr: number;
+  avg_retention: number;
+  winning_rules: string[];
+}
+interface ModelTelemetry {
+  hardware_encoder: string;
+  cache_hits: number;
+  total_calls: number;
+  total_estimated_cost_usd: number;
+  providers: { key: string; name: string; model: string; multimodal: boolean; search_grounding: boolean; available: boolean }[];
+}
+interface MCPTool { name: string; category: string; description: string }
+interface BotBridge {
+  antigravity_mcp_json: unknown;
+  openapi_schema_url: string;
+  chatgpt_actions_instructions: string;
+  grok_muse_webhook_curl: string;
+}
+
 type TabId = "trends" | "packaging" | "omnichannel" | "brain" | "telemetry";
 
 export default function IntelligenceHubPage() {
@@ -33,23 +80,23 @@ export default function IntelligenceHubPage() {
   // Trends & Research
   const [niche, setNiche] = useState("AI & Technology");
   const [region, setRegion] = useState("Global");
-  const [trends, setTrends] = useState<any[]>([]);
+  const [trends, setTrends] = useState<TrendOpportunity[]>([]);
   const [researchTopic, setResearchTopic] = useState("");
-  const [researchLedger, setResearchLedger] = useState<any | null>(null);
+  const [researchLedger, setResearchLedger] = useState<ResearchLedger | null>(null);
 
   // Packaging & Thumbnail Lab
   const [pkgTopic, setPkgTopic] = useState("");
   const [pkgNiche, setPkgNiche] = useState("Tech & AI");
   const [pkgSummary, setPkgSummary] = useState("");
-  const [packaging, setPackaging] = useState<any | null>(null);
+  const [packaging, setPackaging] = useState<PackagingBundle | null>(null);
 
   // Omnichannel 1-to-10 Factory
   const [omniTopic, setOmniTopic] = useState("");
   const [omniScript, setOmniScript] = useState("");
-  const [omniPack, setOmniPack] = useState<any | null>(null);
+  const [omniPack, setOmniPack] = useState<OmnichannelPack | null>(null);
 
   // Channel Performance Brain
-  const [brain, setBrain] = useState<any | null>(null);
+  const [brain, setBrain] = useState<ChannelBrain | null>(null);
   const [snapTitle, setSnapTitle] = useState("");
   const [snapViews, setSnapViews] = useState("15000");
   const [snapCtr, setSnapCtr] = useState("8.4");
@@ -57,9 +104,9 @@ export default function IntelligenceHubPage() {
   const [snapStyle, setSnapStyle] = useState("Cinematic Documentary");
 
   // Telemetry & MCP
-  const [telemetry, setTelemetry] = useState<any | null>(null);
-  const [mcpTools, setMcpTools] = useState<any[]>([]);
-  const [botBridge, setBotBridge] = useState<any | null>(null);
+  const [telemetry, setTelemetry] = useState<ModelTelemetry | null>(null);
+  const [mcpTools, setMcpTools] = useState<MCPTool[]>([]);
+  const [botBridge, setBotBridge] = useState<BotBridge | null>(null);
 
   const copyText = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -88,7 +135,8 @@ export default function IntelligenceHubPage() {
   };
 
   useEffect(() => {
-    loadTelemetryAndBrain();
+    const timer = window.setTimeout(loadTelemetryAndBrain, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const runTrends = async () => {
@@ -103,8 +151,8 @@ export default function IntelligenceHubPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Failed to scan trends");
       setTrends(data.opportunities || []);
-    } catch (e: any) {
-      setError(e.message || "Trend discovery failed");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Trend discovery failed");
     } finally {
       setLoading(false);
     }
@@ -125,8 +173,8 @@ export default function IntelligenceHubPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Research failed");
       setResearchLedger(data);
-    } catch (e: any) {
-      setError(e.message || "Research failed");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Research failed");
     } finally {
       setLoading(false);
     }
@@ -150,8 +198,8 @@ export default function IntelligenceHubPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Packaging failed");
       setPackaging(data);
-    } catch (e: any) {
-      setError(e.message || "Packaging failed");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Packaging failed");
     } finally {
       setLoading(false);
     }
@@ -170,8 +218,8 @@ export default function IntelligenceHubPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Repurpose failed");
       setOmniPack(data);
-    } catch (e: any) {
-      setError(e.message || "Omnichannel repurposing failed");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Omnichannel repurposing failed");
     } finally {
       setLoading(false);
     }
@@ -199,14 +247,14 @@ export default function IntelligenceHubPage() {
       if (!res.ok) throw new Error(data.detail || "Failed to record snapshot");
       setBrain(data.brain);
       setSnapTitle("");
-    } catch (e: any) {
-      setError(e.message || "Snapshot save failed");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Snapshot save failed");
     } finally {
       setLoading(false);
     }
   };
 
-  const tabs: { id: TabId; label: string; icon: any }[] = [
+  const tabs: { id: TabId; label: string; icon: LucideIcon }[] = [
     { id: "trends", label: "Trends & Research", icon: TrendingUp },
     { id: "packaging", label: "Thumbnail Lab", icon: ImageIcon },
     { id: "omnichannel", label: "Omnichannel 1→10", icon: Share2 },
@@ -400,7 +448,7 @@ export default function IntelligenceHubPage() {
 
                 <div className="space-y-2">
                   <div className="text-xs font-bold text-zinc-400">Verified Claims</div>
-                  {(researchLedger.facts_ledger || []).map((f: any, i: number) => (
+                  {(researchLedger.facts_ledger || []).map((f, i) => (
                     <div key={i} className="p-3 rounded-xl bg-black/30 border border-white/5 text-xs space-y-1">
                       <div className="text-white font-medium">{f.claim}</div>
                       <div className="flex items-center justify-between text-[11px] text-zinc-400">
@@ -456,7 +504,7 @@ export default function IntelligenceHubPage() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-3">
               <div className="space-y-3">
                 <h3 className="text-sm font-bold text-white">A/B Title Variants (CTR Ranked)</h3>
-                {(packaging.title_variants || []).map((tv: any, idx: number) => (
+                {(packaging.title_variants || []).map((tv, idx) => (
                   <div key={idx} className="p-3.5 rounded-xl bg-black/40 border border-white/10 flex items-center justify-between gap-3">
                     <div>
                       <div className="text-sm font-bold text-white">{tv.title}</div>
@@ -475,7 +523,7 @@ export default function IntelligenceHubPage() {
 
               <div className="space-y-3">
                 <h3 className="text-sm font-bold text-white">Thumbnail Concepts</h3>
-                {(packaging.thumbnail_concepts || []).map((tc: any, idx: number) => (
+                {(packaging.thumbnail_concepts || []).map((tc, idx) => (
                   <div key={idx} className="p-4 rounded-xl bg-black/40 border border-white/10 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-black text-[#66fcf1] uppercase">{tc.concept_name}</span>
@@ -719,7 +767,7 @@ export default function IntelligenceHubPage() {
               <Cpu className="h-5 w-5 text-[#66fcf1]" /> Model Gateway v3 Providers
             </h2>
             <div className="space-y-2">
-              {(telemetry?.providers || []).map((p: any) => (
+              {(telemetry?.providers || []).map((p) => (
                 <div key={p.key} className="p-3 rounded-xl bg-black/40 border border-white/10 flex items-center justify-between text-xs">
                   <div>
                     <div className="font-bold text-white">{p.name}</div>
@@ -742,7 +790,7 @@ export default function IntelligenceHubPage() {
               <Wrench className="h-5 w-5 text-[#66fcf1] shrink-0" /> MCP Studio Tools ({mcpTools.length})
             </h2>
             <div className="space-y-2">
-              {mcpTools.map((tool: any) => (
+              {mcpTools.map((tool) => (
                 <div key={tool.name} className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-1 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-white font-mono">{tool.name}</span>

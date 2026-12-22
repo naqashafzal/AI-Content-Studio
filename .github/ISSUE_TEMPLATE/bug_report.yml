@@ -1,0 +1,44 @@
+name: Bug report
+description: Report a reproducible problem with AI Content Studio.
+title: "[Bug]: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: Name the workspace or workflow that failed, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Choose ...
+        3. Click ...
+        4. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS, Git commit or version, Python and Node versions, FFmpeg version, browser, and provider/model if relevant. Do not include API keys.
+      placeholder: "Windows 11, commit ..., Python 3.12, Node 22, FFmpeg ..., provider/model ..."
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or sanitized logs
+      description: Include the exact error and command if possible. Remove API keys, tokens, private URLs, and private or sensitive content. Never upload your full config.json.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and followed the installation guide.
+          required: true
+        - label: I checked that the report contains no secrets or private content.
+          required: true

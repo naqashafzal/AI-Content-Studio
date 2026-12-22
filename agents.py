@@ -189,7 +189,7 @@ class ImageGenAgent(BaseAgent):
         images_dir = os.path.join(output_dir, "images")
         os.makedirs(images_dir, exist_ok=True)
         
-        model_id = self.config.get("WAVESPEED_IMAGE_MODEL", "stabilityai/stable-diffusion-xl-base-1.0")
+        model_id = self.config.get("WAVESPEED_IMAGE_MODEL", "bytedance/seedream-v5.5")
         
         self.log("Dispatching image generation tasks concurrently...")
         image_paths_dict = {}
@@ -198,7 +198,7 @@ class ImageGenAgent(BaseAgent):
             self.log(f"Generating image for Scene {scene['id']} ({aspect_ratio})...")
             out_img = os.path.join(images_dir, f"scene_{scene['id']}.png")
             try:
-                wavespeed.text_to_image(model_id, scene['prompt'], out_img)
+                wavespeed.text_to_image(model_id, scene['prompt'], out_img, aspect_ratio)
             except Exception as e:
                 self.log(f"Warning: Image generation failed for scene {scene['id']}: {e}")
                 from PIL import Image
@@ -246,7 +246,7 @@ class VideoGenAgent(BaseAgent):
             # 2. Fallback to WaveSpeed AI Video Generation
             try:
                 self.log("Pixabay unavailable or no match. Using WaveSpeed AI...")
-                wavespeed.text_to_video("tencent/hunyuan-video", scene['prompt'], out_vid, aspect_ratio)
+                wavespeed.text_to_video(self.config.get("WAVESPEED_VIDEO_MODEL", "alibaba/wan-3.0/text-to-video"), scene['prompt'], out_vid, aspect_ratio)
             except Exception as e:
                 self.log(f"Warning: Video gen failed for scene {scene['id']}: {e}. Creating a fallback static video...")
                 subprocess.run([

@@ -3,7 +3,7 @@
 import { apiFetch } from "@/lib/api";
 
 import { useState, useEffect } from "react";
-import { Play, Square, CheckCircle2, Loader2, Film, Settings, Zap, Ghost, Rocket, Landmark, ShoppingBag, Sparkles } from "lucide-react";
+import { Play, Square, CheckCircle2, Loader2, Settings, Zap, Ghost, Rocket, Landmark, ShoppingBag, Sparkles } from "lucide-react";
 import { TabSelect } from "@/components/TabSelect";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { useConfig } from "@/context/ConfigContext";

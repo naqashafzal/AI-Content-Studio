@@ -4,7 +4,7 @@ import { apiFetch } from "@/lib/api";
 
 import { API_BASE_URL } from "@/lib/api";
 
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
 
@@ -24,6 +24,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState("loading"); // loading, idle, saving, saved, error
 
   const router = useRouter();
+  const isLogin = usePathname() === "/login";
   useEffect(() => {
     const signIn = () => router.replace("/login");
     window.addEventListener("studio:unauthorized", signIn);
@@ -32,7 +33,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
   // Load config on mount
   useEffect(() => {
-    if (window.location.pathname === "/login") return;
+    if (isLogin) return;
     apiFetch(`${API_BASE_URL}/api/config`)
       .then(res => res.json())
       .then(data => {
@@ -43,7 +44,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         console.error("Failed to load global config:", err);
         setStatus("error");
       });
-  }, []);
+  }, [isLogin]);
 
   const updateConfig = (key: string, value: ConfigValue) => {
     setConfig((prev: StudioConfig) => ({ ...prev, [key]: value }));

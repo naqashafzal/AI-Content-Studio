@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -28,11 +28,14 @@ import {
 
 export function Sidebar() {
   const pathname = usePathname();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  if (pathname === "/login") return null;
+  return <SidebarNavigation key={pathname} pathname={pathname} />;
+}
 
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [pathname]);
+// Remount navigation state when the route changes, so mobile menus close
+// without a synchronous state update from an effect.
+function SidebarNavigation({ pathname }: { pathname: string }) {
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   const navGroups = [
     {

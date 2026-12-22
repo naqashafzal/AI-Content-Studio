@@ -230,7 +230,7 @@ class AutonomousStudioOrchestrator:
             if not audio_ok and ws_key:
                 try:
                     ws_client = WaveSpeedClient(ws_key)
-                    ws_client.generate_speech(narration, "Brian", audio_path)
+                    ws_client.generate_speech(narration, config.get("VOICE_NAME", "Brian"), audio_path, model_id=config.get("WAVESPEED_AUDIO_MODEL", "elevenlabs/multilingual-v2"))
                     audio_ok = os.path.exists(audio_path) and os.path.getsize(audio_path) > 0
                 except Exception as e:
                     logging.warning(f"WaveSpeed TTS fallback for scene {scene_num}: {e}")

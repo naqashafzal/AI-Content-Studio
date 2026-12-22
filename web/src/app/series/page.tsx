@@ -12,8 +12,21 @@ interface CharacterProfile {
   voice_id: string;
 }
 
+interface SeriesBible {
+  id: string;
+  name: string;
+  niche: string;
+  visual_mood: string;
+  characters: CharacterProfile[];
+  guardrails?: {
+    min_shot_duration_sec: number;
+    max_cuts_per_min: number;
+    let_punchlines_breathe_sec: number;
+  };
+}
+
 export default function SeriesVaultPage() {
-  const [bibles, setBibles] = useState<any[]>([]);
+  const [bibles, setBibles] = useState<SeriesBible[]>([]);
   const [name, setName] = useState("");
   const [niche, setNiche] = useState("Tech Documentary");
   const [visualMood, setVisualMood] = useState("Cinema Obsidian 35mm Anamorphic");
@@ -40,7 +53,8 @@ export default function SeriesVaultPage() {
   };
 
   useEffect(() => {
-    loadBibles();
+    const timer = window.setTimeout(loadBibles, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const addCharacter = () => {
@@ -218,7 +232,7 @@ export default function SeriesVaultPage() {
                 {(b.characters || []).length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-[#66fcf1]">Locked Cast</div>
-                    {b.characters.map((c: any, idx: number) => (
+                    {b.characters.map((c, idx) => (
                       <div key={idx} className="p-2.5 rounded-xl bg-[#05070b] border border-white/[0.06] text-xs">
                         <span className="font-bold text-white">{c.name}</span>{" "}
                         <span className="font-mono text-[10px] text-zinc-400">({c.voice_id})</span>

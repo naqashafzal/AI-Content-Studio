@@ -13,6 +13,17 @@ import {
   Download,
 } from "lucide-react";
 
+interface LocalizedVariant {
+  lang_code: string;
+  language_name: string;
+  direction: "ltr" | "rtl" | "auto";
+  localized_title: string;
+  thumbnail_overlay_text: string;
+  localized_script: string;
+  audio_path?: string | null;
+  hashtags: string[];
+}
+
 const LANGUAGES = [
   { code: "ur", label: "Urdu (اردو)", voice: "ur-PK-AsadNeural" },
   { code: "hi", label: "Hindi (हिन्दी)", voice: "hi-IN-MadhurNeural" },
@@ -29,15 +40,19 @@ export default function GlobalLocalizePage() {
   const [scriptText, setScriptText] = useState("");
 
   useEffect(() => {
-    const incoming = consumeStudioHandoff();
-    if (incoming?.topic) setTopic(incoming.topic);
-    if (incoming?.script) setScriptText(incoming.script);
+    // Read and consume the browser-only handoff after mounting.
+    const timer = window.setTimeout(() => {
+      const incoming = consumeStudioHandoff();
+      if (incoming?.topic) setTopic(incoming.topic);
+      if (incoming?.script) setScriptText(incoming.script);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
   const [selectedLangs, setSelectedLangs] = useState<string[]>(["ur", "es", "ar"]);
   const [generateAudio, setGenerateAudio] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [variants, setVariants] = useState<any[]>([]);
+  const [variants, setVariants] = useState<LocalizedVariant[]>([]);
   const [copied, setCopied] = useState("");
 
   const toggleLang = (code: string) => {
@@ -65,8 +80,8 @@ export default function GlobalLocalizePage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Localization failed");
       setVariants(data.variants || []);
-    } catch (err: any) {
-      setError(err.message || "Localization failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Localization failed");
     } finally {
       setLoading(false);
     }

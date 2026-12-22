@@ -1,7 +1,7 @@
 "use client";
 
 import { apiFetch } from "@/lib/api";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Play, Loader2, StopCircle, LogIn, Maximize, AlertCircle, SlidersHorizontal, Download, Sparkles, Terminal, Film } from "lucide-react";
 import Image from "next/image";
 import { API_BASE_URL, WS_BASE_URL, getMediaUrl } from "@/lib/api";
@@ -77,9 +77,9 @@ export default function VideoFXPage() {
         setStatus("error");
         setLogs(prev => [...prev, `Error: ${data.detail || "Failed to start job"}`]);
       }
-    } catch (e: any) {
+    } catch (e) {
       setStatus("error");
-      setLogs(prev => [...prev, `Request failed: ${e.message}`]);
+      setLogs(prev => [...prev, `Request failed: ${e instanceof Error ? e.message : "Unknown error"}`]);
     }
   };
 
