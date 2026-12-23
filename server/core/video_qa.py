@@ -108,7 +108,20 @@ def inspect_video(video_path, script="", aspect="16:9", expect_captions=True, sc
         warnings.append("Could not compare the voice with the script (no word timings).")
 
     visuals = os.path.join(out_dir, "visuals")
-    if os.path.isdir(visuals):
+    cartoon = None
+    try:        # written by the 3D cartoon when its animation was drawn: such a video has no drawn pictures to count
+        with open(os.path.join(visuals, "cartoon_done.json"), encoding="utf-8") as f:
+            cartoon = json.load(f)
+    except (OSError, ValueError):
+        pass
+    if isinstance(cartoon, dict):
+        facts["animation"] = (f"3D cartoon, {cartoon.get('characters', 0)} character(s), {cartoon.get('scenes', 0)} scene(s), "
+                              f"{cartoon.get('shots', 0)} camera shots")
+        if not cartoon.get("shots") or not cartoon.get("characters"):
+            issues.append("The 3D animation has no characters or no camera shots.")
+        elif duration and abs(float(cartoon.get("duration") or 0) - duration) > max(2.0, duration * 0.05):
+            warnings.append("The 3D animation and the voice have different lengths.")
+    elif os.path.isdir(visuals):
         pics = [p for p in os.listdir(visuals) if p.startswith("illustration_")]
         scenes = scene_count or len([p for p in os.listdir(visuals) if p.startswith("scene_")]) or len(pics)
         facts["pictures"] = f"{len(pics)} drawn for {scenes} scenes"

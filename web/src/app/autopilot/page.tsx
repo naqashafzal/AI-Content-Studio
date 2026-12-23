@@ -175,6 +175,10 @@ export default function AutopilotPage() {
   const accounts = (data?.channels || []).filter(c => c.youtube_connected && !c.source_kind)
     .map(c => ({ id: c.id, name: c.youtube?.title || c.name || "Channel account" }));
   const channels = (data?.channels || []).filter(c => !c.source_kind);
+  // what the main switch starts: the daily channels that are active (single videos never wait for it)
+  const dailyText = channels.filter(c => c.active && c.videos_per_day > 0)
+    .map(c => `${c.name || "Channel"} (about ${c.videos_per_day} video${c.videos_per_day === 1 ? "" : "s"} a day, ${c.upload === "off" ? "not uploaded" : `uploaded as ${c.upload}`})`)
+    .join(", ");
 
   // YouTube: Google keys box + result of the Google sign-in (the callback returns here with ?youtube=...).
   const [ytSetup, setYtSetup] = useState(false);
@@ -258,13 +262,20 @@ export default function AutopilotPage() {
           </p>
         </div>
         {data && (
-          <button
-            onClick={() => act("toggle", () => post("/api/autopilot/settings", { autopilot_enabled: !data.settings.autopilot_enabled }))}
-            className={`px-4 py-2 rounded-xl font-bold border flex items-center gap-2 ${data.settings.autopilot_enabled ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300" : "bg-zinc-800 border-white/10 text-zinc-300"}`}
-          >
-            {data.settings.autopilot_enabled ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            Autopilot is {data.settings.autopilot_enabled ? "ON" : "OFF"}
-          </button>
+          <div className="flex flex-col items-end gap-1.5 max-w-sm">
+            <button
+              onClick={() => act("toggle", () => post("/api/autopilot/settings", { autopilot_enabled: !data.settings.autopilot_enabled }))}
+              className={`px-4 py-2 rounded-xl font-bold border flex items-center gap-2 ${data.settings.autopilot_enabled ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300" : "bg-zinc-800 border-white/10 text-zinc-300"}`}
+            >
+              {data.settings.autopilot_enabled ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+              Autopilot is {data.settings.autopilot_enabled ? "ON" : "OFF"}
+            </button>
+            <p className="text-[11px] text-zinc-500 text-right">
+              {!dailyText ? "No daily channel is active. Single videos (My script, Blog post) work with the switch ON or OFF."
+                : data.settings.autopilot_enabled ? `Daily videos are running: ${dailyText}.`
+                : `Daily videos are paused. Turning it ON starts: ${dailyText}.`}
+            </p>
+          </div>
         )}
       </div>
 

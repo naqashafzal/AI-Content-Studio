@@ -98,7 +98,7 @@ function placeCamera(sh, t, where, set) {
   if (set.indoor) dist = Math.min(dist, 15);
   const side = ((v % 3) - 1) * (type === 'wide' || type === 'sky' ? 0.1 : 0.17) + (u - 0.5) * 0.07 * (v % 2 ? 1 : -1);
   // the words of the video sit at the bottom, so the subject is framed a little above the middle
-  const lift = dist * tanV * (S.portrait ? 0.16 : 0.07);
+  const lift = dist * tanV * (S.portrait ? 0.2 : 0.07);
   const target = V.set(cx, cy - lift + dist * lookUp, z);
   cam.position.set(target.x + Math.sin(side) * Math.cos(elev) * dist, target.y + Math.sin(elev) * dist, target.z + Math.cos(side) * Math.cos(elev) * dist);
   if (cam.position.y < 0.35) cam.position.y = 0.35;

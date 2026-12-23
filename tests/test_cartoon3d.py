@@ -235,3 +235,20 @@ def test_real_render_makes_a_video(tmp_path):
     img = Image.open(still).convert("RGB")
     top, bottom = img.getpixel((img.width // 2, 20)), img.getpixel((img.width // 2, img.height - 20))
     assert sum(abs(a - b) for a, b in zip(top, bottom)) > 60
+
+
+def test_quality_inspector_does_not_count_pictures_for_a_3d_video(tmp_path):
+    from server.core.video_qa import inspect_video
+    folder = tmp_path / "job"
+    (folder / "visuals").mkdir(parents=True)
+    (folder / "visuals" / "illustration_0_poster.jpg").write_bytes(b"x")
+    video = str(folder / "final_podcast_video.mp4")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=4",
+                    "-f", "lavfi", "-i", "sine=frequency=300:duration=4", "-shortest", "-pix_fmt", "yuv420p", video], check=True)
+    before = inspect_video(video, "", "16:9", expect_captions=False)
+    assert any("Too few pictures" in c for c in before["critical"])       # one picture only: a real problem for a picture video
+    (folder / "visuals" / "cartoon_done.json").write_text(json.dumps({"characters": 3, "scenes": 5, "shots": 24, "duration": 4.0}))
+    after = inspect_video(video, "", "16:9", expect_captions=False)
+    assert not any("pictures" in c for c in after["critical"]) and "3D cartoon, 3 character(s)" in after["facts"]["animation"]
+    (folder / "visuals" / "cartoon_done.json").write_text(json.dumps({"characters": 0, "scenes": 1, "shots": 0, "duration": 4.0}))
+    assert inspect_video(video, "", "16:9", expect_captions=False)["critical"]

@@ -19,6 +19,10 @@ def build_cartoon(google_client, config, topic, script, words, total_duration, a
                   output_dir=None, timeline=None, stop=None):
     """Create the silent background video for a job. Returns a short text for the job log."""
     os.makedirs(workdir, exist_ok=True)
+    try:
+        os.remove(os.path.join(workdir, "cartoon_done.json"))
+    except OSError:
+        pass
     board = config.get("STORYBOARD") if isinstance(config.get("STORYBOARD"), dict) else None
     kids = bool(config.get("KIDS_SAFE") or (board or {}).get("kids"))
     title = (board or {}).get("title") or config.get("VIDEO_TITLE") or topic or ""
@@ -44,5 +48,9 @@ def build_cartoon(google_client, config, topic, script, words, total_duration, a
     poster = os.path.join(workdir, "illustration_0_poster.jpg")
     stats = render.render_show(show, out_path, workdir, log=log, workers=config.get("CARTOON_WORKERS"), stop=stop,
                                stills=[(max(0.6, poster_at), poster)])
+    with open(os.path.join(workdir, "cartoon_done.json"), "w", encoding="utf-8") as f:   # read by the Quality Inspector
+        json.dump({"characters": len(show["cast"]), "scenes": len(show["scenes"]), "shots": len(show["shots"]),
+                   "duration": show["duration"], "frames": stats["frames"], "seconds": stats["seconds"],
+                   "workers": stats.get("workers"), "mode": stats.get("mode")}, f)
     log(f"✅ 3D animation drawn: {stats['frames']} frames in {int(stats['seconds'] // 60)} min {int(stats['seconds'] % 60)} s.")
     return f"3D cartoon, {len(show['cast'])} character(s), {len(show['scenes'])} scene(s)"

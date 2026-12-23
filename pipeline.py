@@ -745,6 +745,9 @@ class Pipeline:
                                                or "3D Cartoon" in str(self.config.get("BG_MODE", "")))
                             caption_opts = {"emojis": False} if plain_words else {}
                             tall = str(self.config.get("VIDEO_ASPECT_RATIO", "16:9")).startswith("9:16")
+                            if tall and "3D Cartoon" in str(self.config.get("BG_MODE", "")):
+                                # vertical 3D cartoon: the words sit on the ground under the characters, not on them
+                                caption_opts.update(marginv=350)
                             if tall and "Illustration" in str(self.config.get("BG_MODE", "")) and not self.config.get("COMPACT_CAPTIONS"):
                                 # vertical card layout: the words stay under the picture frame, not on top of it
                                 caption_opts.update(fontsize=90, marginv=390)
