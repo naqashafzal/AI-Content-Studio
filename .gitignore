@@ -117,3 +117,9 @@ recover_tsx.py
 test_clipper.py
 package-lock.json
 login_videofx.py
+
+# ====================
+# Backup copies and caches made on the server
+# ====================
+*.bak-*
+.pytest_cache/

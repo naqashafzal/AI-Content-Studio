@@ -29,6 +29,11 @@ if not hasattr(Image, "ANTIALIAS"):
 
 _WHISPER_MODELS = {}
 
+import threading as _threading
+# One Whisper model is shared by all jobs; it is not thread-safe, so jobs take turns transcribing.
+WHISPER_LOCK = _threading.Lock()
+
+
 def get_whisper_model(model_name: str = "base"):
     if model_name not in _WHISPER_MODELS:
         _WHISPER_MODELS[model_name] = whisper.load_model(model_name)
@@ -36,6 +41,7 @@ def get_whisper_model(model_name: str = "base"):
 
 # Import the API client classes
 from api_clients import GoogleClient, WaveSpeedClient, NewsApiClient, PixabayClient
+from server.core.speech_text import clean_for_speech
 
 # --- Constants for Pipeline Flow ---
 PIPELINE_STEPS = [
@@ -119,10 +125,25 @@ def normalize_urdu_and_roman_urdu(text: str) -> str:
     # 1. Unicode character mapping
     for old_ch, new_ch in URDU_CHAR_MAP.items():
         text = text.replace(old_ch, new_ch)
-    # 2. Roman Urdu regex replacements
-    for pattern, replacement in URDU_ROMAN_PHONETIC_MAP.items():
-        text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
+    # 2. Roman Urdu regex replacements. Only for Roman Urdu text: in English they turned "use" into "ussey".
+    if looks_like_roman_urdu(text):
+        for pattern, replacement in URDU_ROMAN_PHONETIC_MAP.items():
+            text = re.sub(pattern, replacement, text, flags=re.IGNORECASE)
     return text
+
+
+_ROMAN_URDU_WORDS = {"hai", "hain", "nahi", "nahin", "kya", "aap", "mein", "ka", "ki", "ko", "ke", "se", "aur", "yeh",
+                     "woh", "kyun", "tha", "thi", "hum", "tum", "mujhe", "kaise", "acha", "bohat", "lekin", "liye",
+                     "raha", "rahi", "karna", "karte", "hota", "hoti", "apna", "apni", "bhi", "toh", "kuch", "sab"}
+
+
+def looks_like_roman_urdu(text: str) -> bool:
+    """True when the text is Urdu/Hindi written in Latin letters (several everyday Urdu words in it)."""
+    words = re.findall(r"[a-z]+", str(text or "").lower())
+    if len(words) < 4:
+        return False
+    hits = sum(1 for w in words if w in _ROMAN_URDU_WORDS)
+    return hits >= 4 and hits / len(words) >= 0.08
 
 def sanitize_for_tts(text: str) -> str:
     """Removes emojis, applies Urdu/Roman Urdu phonetics, and normalizes text for TTS processing."""
@@ -162,6 +183,19 @@ def normalize_audio_loudness(input_audio_path: str, output_audio_path: str, targ
         logging.warning(f"Audio loudnorm failed ({e}), keeping original audio file")
         return input_audio_path
 
+MUSIC_DIR = os.path.join("assets", "music")
+MUSIC_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
+
+
+def resolve_music_track(name):
+    """Return the full path of a track in assets/music, or None. Only plain file names are accepted."""
+    name = os.path.basename(str(name or "").strip())
+    if not name or os.path.splitext(name)[1].lower() not in MUSIC_EXTENSIONS:
+        return None
+    path = os.path.join(MUSIC_DIR, name)
+    return path if os.path.isfile(path) else None
+
+
 def mix_audio_with_music(podcast_path, music_path, output_path, music_volume_db=-15):
     """Mixes podcast audio with background music, applying loudness normalization."""
     logging.info("🎵 Mixing background music with loudness mastering...")
@@ -191,35 +225,115 @@ def mix_audio_with_music(podcast_path, music_path, output_path, music_volume_db=
         logging.error(f"❌ Error mixing audio: {e}")
         return podcast_path
 
-def generate_captions(audio_file, captions_file, language: str, style_opts: dict = None):
+# Caption canvas per video shape: (PlayResX, PlayResY, font size, bottom margin, side margin, words per line)
+CAPTION_LAYOUTS = {
+    "9:16": (1080, 1920, 120, 430, 60, 3),
+    "1:1": (1080, 1080, 100, 130, 60, 3),
+    "16:9": (1920, 1080, 100, 90, 80, 4),
+}
+
+
+# Smaller subtitles for full-screen story pictures, so the words do not cover the picture.
+COMPACT_CAPTION_LAYOUTS = {
+    "9:16": (1080, 1920, 92, 470, 70, 3),
+    "1:1": (1080, 1080, 70, 80, 60, 4),
+    "16:9": (1920, 1080, 66, 56, 120, 6),
+}
+
+
+def caption_layout(aspect: str, compact: bool = False):
+    aspect = str(aspect or "16:9")
+    table = COMPACT_CAPTION_LAYOUTS if compact else CAPTION_LAYOUTS
+    for key, layout in table.items():
+        if aspect.startswith(key):
+            return layout
+    return table["16:9"]
+
+
+def generate_captions(audio_file, captions_file, language: str, style_opts: dict = None, aspect: str = "16:9", initial_prompt: str = None, compact: bool = False):
     """Transcribes audio and generates a styled ASS caption file, returning word timestamps."""
     logging.info("Transcribing audio for captions (this may take a moment)...")
     try:
-        model = get_whisper_model("base")
-        result = model.transcribe(audio_file, word_timestamps=True, language=language)
+        # The prompt (video title / brand names) helps Whisper spell names such as product brands correctly.
+        with WHISPER_LOCK:
+            model = get_whisper_model("base")
+            result = model.transcribe(audio_file, word_timestamps=True, language=language,
+                                      initial_prompt=(initial_prompt or None))
         
         all_word_timestamps = []
         for segment in result.get("segments", []):
             all_word_timestamps.extend(segment.get("words", []))
 
         logging.info(f"Whisper transcribed {len(all_word_timestamps)} words.")
+        if captions_file:
+            write_caption_file(all_word_timestamps, captions_file, aspect, style_opts, compact)
+        return all_word_timestamps
+    except Exception as e:
+        logging.error(f"Whisper transcription failed: {e}", exc_info=True)
+        return []
 
+
+def correct_caption_words(words, script_text):
+    """Whisper hears the timing well but can misspell names and numbers. The script has the right spelling,
+    so each heard word is replaced by the matching script word (the timing stays)."""
+    import difflib
+    target = re.findall(r"\S+", script_text or "")
+    if not words or len(target) < 3:
+        return words
+
+    def norm(w):
+        return re.sub(r"[^\w']+", "", str(w).lower(), flags=re.UNICODE)
+    heard = [norm(w.get("word", "")) for w in words]
+    wanted = [norm(t) for t in target]
+    matcher = difflib.SequenceMatcher(None, heard, wanted, autojunk=False)
+    if matcher.ratio() < 0.6:
+        return words  # too different (e.g. another alphabet): keep what was heard
+    fixed = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                fixed.append({**words[i1 + k], "word": " " + target[j1 + k]})
+        elif tag == "replace":
+            start, end, n = words[i1]["start"], words[i2 - 1]["end"], j2 - j1
+            for k in range(n):  # share the heard time between the script words
+                fixed.append({"word": " " + target[j1 + k], "start": start + (end - start) * k / n,
+                              "end": start + (end - start) * (k + 1) / n})
+        elif tag == "insert" and fixed and j2 - j1 <= 3:
+            # script words Whisper skipped: squeeze them in after the previous word
+            prev = fixed[-1]
+            nxt = words[i1]["start"] if i1 < len(words) else prev["end"] + 0.3 * (j2 - j1)
+            gap, n = max(0.12 * (j2 - j1), nxt - prev["end"]), j2 - j1
+            for k in range(n):
+                fixed.append({"word": " " + target[j1 + k], "start": prev["end"] + gap * k / n,
+                              "end": prev["end"] + gap * (k + 1) / n})
+        # "delete": Whisper heard something that is not in the script -> not shown
+    return fixed or words
+
+
+def write_caption_file(all_word_timestamps, captions_file, aspect: str = "16:9", style_opts: dict = None, compact: bool = False):
+    """Word timings -> styled ASS captions (the spoken word is highlighted). No transcription needed."""
+    try:
         if captions_file:
             style_opts = style_opts or {}
+            play_x, play_y, font_size, margin_v, margin_side, words_per_line = caption_layout(aspect, compact)
             subs = pysubs2.SSAFile()
+            # Match the caption canvas to the video so text is never scaled past the screen edges.
+            subs.info["PlayResX"] = str(play_x)
+            subs.info["PlayResY"] = str(play_y)
+            subs.info["WrapStyle"] = "0"
             style = pysubs2.SSAStyle(
                 fontname=style_opts.get("fontname", "Arial Black"),
-                fontsize=style_opts.get("fontsize", 46),
+                fontsize=style_opts.get("fontsize", font_size),
                 primarycolor=style_opts.get("primarycolor", pysubs2.Color(255, 255, 0, 0)),
                 outlinecolor=style_opts.get("outlinecolor", pysubs2.Color(0, 0, 0, 0)),
                 backcolor=style_opts.get("backcolor", pysubs2.Color(0, 0, 0, 180)),
                 bold=style_opts.get("bold", True),
-                outline=style_opts.get("outline", 3),
-                shadow=style_opts.get("shadow", 1),
+                outline=style_opts.get("outline", 4 if compact else 6),
+                shadow=style_opts.get("shadow", 2),
                 alignment=style_opts.get("alignment", 2),
-                marginv=style_opts.get("marginv", 40),
-                marginl=style_opts.get("marginl", 20),
-                marginr=style_opts.get("marginr", 20),
+                marginv=style_opts.get("marginv", margin_v),
+                marginl=style_opts.get("marginl", margin_side),
+                marginr=style_opts.get("marginr", margin_side),
             )
             subs.styles["Default"] = style
             
@@ -245,16 +359,26 @@ def generate_captions(audio_file, captions_file, language: str, style_opts: dict
                 if not raw: continue
                 current_chunk.append(word)
                 # break chunk if 4 words reached or there is a pause > 0.5s
-                if len(current_chunk) >= 4 or (word['end'] - word['start'] > 0.5):
+                if len(current_chunk) >= words_per_line or (word['end'] - word['start'] > 0.5):
                     chunks.append(current_chunk)
                     current_chunk = []
             if current_chunk:
                 chunks.append(current_chunk)
                 
-            for chunk in chunks:
+            # Emoji after keywords ("TIME ⏱️") suit fast promo clips, not stories, lessons or small subtitles.
+            use_emojis = bool(style_opts.get("emojis", not compact))
+            for c_index, chunk in enumerate(chunks):
+                next_chunk_ms = int(chunks[c_index + 1][0]['start'] * 1000) if c_index + 1 < len(chunks) else None
                 for i, active_word in enumerate(chunk):
                     w_start_ms = int(active_word['start'] * 1000)
                     w_end_ms = int(active_word['end'] * 1000)
+                    # Keep the line on screen during the short pauses between words, so it does not flicker.
+                    if i + 1 < len(chunk):
+                        w_end_ms = max(w_end_ms, int(chunk[i + 1]['start'] * 1000))
+                    else:
+                        hold = w_end_ms + 350
+                        w_end_ms = min(hold, next_chunk_ms) if next_chunk_ms is not None and next_chunk_ms > w_end_ms else (
+                            hold if next_chunk_ms is None else w_end_ms)
                     
                     line_parts = []
                     for j, w in enumerate(chunk):
@@ -262,7 +386,7 @@ def generate_captions(audio_file, captions_file, language: str, style_opts: dict
                         clean = re.sub(r'[^A-Z]', '', raw_text)
                         
                         part = raw_text
-                        if clean in emojis:
+                        if use_emojis and clean in emojis:
                             part = f"{part} {emojis[clean]}"
                             
                         if j == i:
@@ -283,10 +407,9 @@ def generate_captions(audio_file, captions_file, language: str, style_opts: dict
                 
             subs.save(captions_file)
             logging.info(f"Captions file saved: {captions_file} ({len(subs)} events)")
-            
         return all_word_timestamps
     except Exception as e:
-        logging.error(f"Whisper transcription failed: {e}", exc_info=True)
+        logging.error(f"Writing captions failed: {e}", exc_info=True)
         return []
 
 def sanitize_ffmpeg_path(path: str) -> str:
@@ -316,6 +439,38 @@ class Pipeline:
         self.news_client = NewsApiClient(config.get("NEWS_API_KEY"))
         self.pixabay_client = PixabayClient(config.get("PIXABAY_API_KEY"))
 
+    def _speaker_names(self):
+        """Podcast scripts keep their "Host:" / "Guest:" labels so two voices can be used."""
+        board = self.config.get("STORYBOARD")
+        if isinstance(board, dict) and len(board.get("speakers") or []) > 1:
+            return list(board["speakers"])
+        if self.config.get("CONTENT_STYLE", "Podcast") != "Podcast":
+            return []
+        return [self.config.get("HOST_NAME", "Alex"), self.config.get("GUEST_NAME", "Maya")]
+
+    def _use_storyboard(self, board, output_dir):
+        """A directed script: only the lines are spoken (each character with its own voice); the
+        director's notes steer the pictures."""
+        from server.core import storyboard as sb_mod
+        for scene in board.get("scenes") or []:
+            for line in scene.get("lines") or []:
+                line["text"] = sanitize_for_tts(line["text"])
+        board["speakers"] = sb_mod.speakers(board)
+        self.config["STORYBOARD"] = board
+        self.config["VOICE_CAST"] = self.config.get("VOICE_CAST") or sb_mod.cast_voices(
+            board, self.config.get("VOICE_NAME") or self.config.get("SPEAKER1") or "Kore", self.config.get("EDGE_RATE") or "+0%")
+        if board.get("style") and not self.config.get("ILLUSTRATION_STYLE"):
+            self.config["ILLUSTRATION_STYLE"] = board["style"]
+        if board.get("kids"):
+            self.config["KIDS_SAFE"] = True
+        try:
+            with open(os.path.join(output_dir, "storyboard.json"), "w", encoding="utf-8") as f:
+                json.dump({**board, "voice_cast": self.config["VOICE_CAST"]}, f, indent=1, ensure_ascii=False)
+        except OSError as e:
+            logging.warning(f"Could not save storyboard.json: {e}")
+        logging.info("🎬 Script Director: " + sb_mod.summary(board))
+        return sb_mod.spoken_script(board)
+
     def _check_stop(self):
         if self.stop_event.is_set():
             raise InterruptedError("Pipeline execution stopped by user.")
@@ -337,6 +492,36 @@ class Pipeline:
             except Exception:
                 return 0
     
+    def _visual_log(self, message: str):
+        # Pipeline log lines already reach the job's live log, so plain logging is enough.
+        logging.info(message)
+
+    def _claim_output_dir(self, safe_topic: str, start_point: str) -> str:
+        """Give every new job its own folder so a new video never reuses an old script or voice.
+
+        A retry of the same job (same JOB_ID) continues in its own folder. Jobs that start at a
+        later step reuse the newest existing folder for that title, as before.
+        """
+        base = safe_topic[:100].rstrip("_.") or "project"
+        candidates = [os.path.join("workspace", base if n == 1 else f"{base}_{n}") for n in range(1, 1000)]
+        job_id = self.config.get("JOB_ID")
+        fresh_start = start_point == PIPELINE_STEPS[0] or bool((self.config.get("CUSTOM_SCRIPT") or "").strip())
+        if not job_id:
+            return candidates[0]
+        if not fresh_start:
+            existing = [c for c in candidates[:50] if os.path.isdir(c)]
+            return existing[-1] if existing else candidates[0]
+        for path in candidates:
+            marker = os.path.join(path, ".job_id")
+            if not os.path.exists(path):
+                os.makedirs(path, exist_ok=True)
+                with open(marker, "w") as f:
+                    f.write(job_id)
+                return path
+            if os.path.exists(marker) and open(marker).read().strip() == job_id:
+                return path
+        return candidates[0]
+
     def _get_step_list(self, start_point: str):
         """Returns a list of steps to execute based on the start point."""
         try:
@@ -352,7 +537,7 @@ class Pipeline:
         try:
             logging.info(f"Starting pipeline for topic: '{topic}' from step: '{start_point}'")
             safe_topic = re.sub(r'[\\/:*?"<>|]', '', topic).strip().replace(" ", "_") or "project"
-            output_dir = os.path.join("workspace", safe_topic)
+            output_dir = self._claim_output_dir(safe_topic, start_point)
             os.makedirs(output_dir, exist_ok=True)
             
             # --- File Paths ---
@@ -367,6 +552,36 @@ class Pipeline:
             image_file = os.path.join(output_dir, "generated_image.png") # Final thumbnail path
             captions_file = os.path.join(output_dir, "captions.ass")
             
+            # --- User-supplied script: skip research and script writing ---
+            custom_script = (self.config.get("CUSTOM_SCRIPT") or "").strip()
+            storyboard_file = os.path.join(output_dir, "storyboard.json")
+            if custom_script:
+                description = (self.config.get("VIDEO_DESCRIPTION") or "").strip()
+                open(summary_file, "w", encoding="utf-8").write(description or topic)
+                # Script Director: a pasted video prompt or screenplay is split into spoken lines and
+                # directions, so headings, "Visual:" notes and instructions are never read aloud.
+                from server.core import storyboard as sb_mod
+                board = self.config.get("STORYBOARD") if isinstance(self.config.get("STORYBOARD"), dict) else None
+                if board is None:
+                    board = sb_mod.prepare(self.config, custom_script, language=self.config.get("PODCAST_LANGUAGE", ""))
+                if board.get("mode") == "directed" and board.get("scenes"):
+                    custom_script = self._use_storyboard(board, output_dir)
+                    self.config["CUSTOM_SCRIPT"] = custom_script
+                else:
+                    self.config.pop("STORYBOARD", None)
+                open(script_file, "w", encoding="utf-8").write(custom_script)
+                if PIPELINE_STEPS.index(start_point) < PIPELINE_STEPS.index("Analyze Tone"):
+                    start_point = "Analyze Tone"
+                logging.info("Using the script provided by the user; research and script writing are skipped.")
+
+            if not isinstance(self.config.get("STORYBOARD"), dict) and os.path.exists(storyboard_file) and not custom_script:
+                try:  # a job continued from a later step keeps its storyboard and voices
+                    saved = json.load(open(storyboard_file, encoding="utf-8"))
+                    self.config["VOICE_CAST"] = saved.pop("voice_cast", None)
+                    self.config["STORYBOARD"] = saved
+                except (OSError, ValueError):
+                    pass
+
             # --- Prerequisite File Checks ---
             if start_point != "Deep Research" and not os.path.exists(summary_file):
                 raise FileNotFoundError(f"Cannot start from '{start_point}' because a required file is missing: {summary_file}")
@@ -411,7 +626,10 @@ class Pipeline:
                 script = open(script_file, "r", encoding="utf-8").read()
                 self.update_status(3, "☑️", 1.0)
             elif "Podcast Script" in steps_to_run: 
-                self.update_status(3, "⏳", 0.2); script = self.google_client.generate_podcast_script(topic, research, self.config); open(script_file, "w", encoding="utf-8").write(script); self.update_status(3, "✅", 1.0)
+                self.update_status(3, "⏳", 0.2); script = self.google_client.generate_podcast_script(topic, research, self.config)
+                # Save only the spoken words, so the review screen shows exactly what the voice will say.
+                script = clean_for_speech(script, self._speaker_names()) or script
+                open(script_file, "w", encoding="utf-8").write(script); self.update_status(3, "✅", 1.0)
             elif os.path.exists(script_file): 
                 script = open(script_file, "r", encoding="utf-8").read(); self.update_status(3, "☑️", 1.0)
             self._check_stop()
@@ -466,10 +684,15 @@ class Pipeline:
                 self.update_status(6, f"☑️ {audio_len:.1f}s", 1.0)
             elif "Audio (TTS)" in steps_to_run:
                 self.update_status(6, "⏳", 0.2)
+                # Never read out headings, hashtags, "(Excited tone)" notes or "Visual:" lines.
+                spoken = sanitize_for_tts(clean_for_speech(script, self._speaker_names()))
+                if not spoken.strip():
+                    raise ValueError("The script has no words to speak after removing notes, headings and scene descriptions.")
+                logging.info(f"Spoken text for the voice ({len(spoken.split())} words): {spoken[:300]}")
                 if self.config.get("AUDIO_ENGINE") == "WaveSpeed AI":
-                    self.wavespeed_client.text_to_speech(self.config.get("WAVESPEED_AUDIO_MODEL"), sanitize_for_tts(script), audio_file, voice=self.config.get("VOICE_NAME", "Brian"))
+                    self.wavespeed_client.text_to_speech(self.config.get("WAVESPEED_AUDIO_MODEL"), spoken, audio_file, voice=self.config.get("VOICE_NAME", "Brian"))
                 else:
-                    self.google_client.generate_tts(sanitize_for_tts(script), audio_file, self.config)
+                    self.google_client.generate_tts(spoken, audio_file, self.config)
                 audio_len = self._get_audio_length(audio_file); self.update_status(6, f"✅ {audio_len:.1f}s", 1.0)
             elif os.path.exists(audio_file):
                 audio_len = self._get_audio_length(audio_file); self.update_status(6, f"☑️ {audio_len:.1f}s", 1.0)
@@ -478,7 +701,9 @@ class Pipeline:
             need_timed_images = "Generate Timed Images" in steps_to_run and self.config.get("GENERATE_TIMED_IMAGES", False)
             need_captions = "Create Final Video" in steps_to_run and self.config.get("CAPTION_ENABLED", False)
             need_timestamps = "Generate Timestamps" in steps_to_run and self.config.get("GENERATE_TIMESTAMPS", True)
-            need_video_timestamps = "Video Generation" in steps_to_run and self.config.get("BG_MODE", "AI Video") == "AI Video"
+            from server.core.visuals import VISUAL_MODES
+            need_video_timestamps = "Video Generation" in steps_to_run and (
+                self.config.get("BG_MODE", "AI Video") == "AI Video" or self.config.get("BG_MODE") in VISUAL_MODES)
             
             logging.info(f"Caption state: CAPTION_ENABLED={self.config.get('CAPTION_ENABLED')} | need_captions={need_captions} | captions_file_exists={os.path.exists(captions_file)}")
             
@@ -501,14 +726,36 @@ class Pipeline:
                         lang = self.config.get("PODCAST_LANGUAGE", "English")
                         whisper_lang = None if lang.lower() in ("english", "auto", "") else lang
                         logging.info(f"Running Whisper transcription. need_captions={need_captions}, captions_missing={captions_missing}, lang={whisper_lang}")
-                        self.word_timestamps_for_images = generate_captions(
-                            audio_file,
-                            captions_file if need_captions else None,
-                            whisper_lang
-                        )
+                        board = self.config.get("STORYBOARD") if isinstance(self.config.get("STORYBOARD"), dict) else None
+                        names = ", ".join(c["name"] for c in (board or {}).get("characters") or [])
+                        caption_prompt = f"{topic}. {names}. {(self.config.get('VIDEO_DESCRIPTION') or '')[:300]}".strip()
+                        heard = generate_captions(audio_file, None, whisper_lang,
+                                                  aspect=self.config.get("VIDEO_ASPECT_RATIO", "16:9"),
+                                                  initial_prompt=caption_prompt)
+                        # Spell the captions like the script (names, numbers), keep the heard timing.
+                        if board:
+                            from server.core import storyboard as sb_mod
+                            said = sb_mod.spoken_script(board, labels=False)
+                        else:
+                            said = clean_for_speech(script, [])
+                        self.word_timestamps_for_images = correct_caption_words(heard, sanitize_for_tts(said)) if heard else heard
+                        if need_captions and self.word_timestamps_for_images:
+                            plain_words = bool(board or self.config.get("KIDS_SAFE")
+                                               or "Illustration" in str(self.config.get("BG_MODE", "")))
+                            caption_opts = {"emojis": False} if plain_words else {}
+                            tall = str(self.config.get("VIDEO_ASPECT_RATIO", "16:9")).startswith("9:16")
+                            if tall and "Illustration" in str(self.config.get("BG_MODE", "")) and not self.config.get("COMPACT_CAPTIONS"):
+                                # vertical card layout: the words stay under the picture frame, not on top of it
+                                caption_opts.update(fontsize=90, marginv=390)
+                            write_caption_file(self.word_timestamps_for_images, captions_file,
+                                               self.config.get("VIDEO_ASPECT_RATIO", "16:9"),
+                                               caption_opts or None,
+                                               compact=bool(self.config.get("COMPACT_CAPTIONS")))
                         try:
                             with open(timestamps_file, "w") as f:
                                 json.dump(self.word_timestamps_for_images, f)
+                            with open(os.path.join(output_dir, "timestamps_heard.json"), "w") as f:
+                                json.dump(heard, f)  # what the voice really said, for the Quality Inspector
                         except Exception as e:
                             logging.error(f"Failed to save timestamps.json: {e}")
                     else:
@@ -600,72 +847,40 @@ class Pipeline:
                     elif len(clip_paths) == 1 and clip_paths[0] != bg_video_file:
                         import shutil; shutil.move(clip_paths[0], bg_video_file)
                     self.update_status(8, f"✅ {len(clip_paths)} clip(s)", 1.0) if clip_paths else self.update_status(8, "❌", 1.0)
-                elif bg_mode == "Stock Video (Pixabay)":
+                elif bg_mode in VISUAL_MODES:
+                    from server.core.visuals import build_background
                     self.update_status(8, "⏳", 0.2)
-                    # Dynamically calculate clip count: 1 clip per 15 seconds of audio, capped at 40
-                    clip_count = max(1, min(40, int(audio_len / 15))) if audio_len > 0 else 1
-                    clip_paths = []
-                    video_interval = max(1, int(audio_len / clip_count)) if audio_len > 0 else 10
-                    for clip_idx in range(clip_count):
-                        start_t = clip_idx * video_interval
-                        end_t = start_t + video_interval
-                        if self.word_timestamps_for_images:
-                            segment_text = " ".join([w['word'] for w in self.word_timestamps_for_images if start_t <= w['start'] < end_t])
-                            if not segment_text.strip(): segment_text = script[:500]
-                        else:
-                            segment_text = script[:500]
-
-                        clip_path = bg_video_file.replace(".mp4", f"_clip{clip_idx+1}.mp4") if clip_count > 1 else bg_video_file
-                        if os.path.exists(clip_path):
-                            logging.info(f"Skipping Pixabay clip {clip_idx+1}, already exists.")
-                            clip_paths.append(clip_path)
-                            continue
-                            
-                        raw_clip_path = bg_video_file.replace(".mp4", f"_clip{clip_idx+1}_raw.mp4")
-                        query = self.google_client.generate_search_query(topic, segment_text)
-                        try:
-                            is_vertical = self.config.get("VIDEO_ASPECT_RATIO", "16:9") == "9:16"
-                            success = self.pixabay_client.download_video(query, raw_clip_path, is_vertical=is_vertical)
-                            if success:
-                                # Normalize video to standard resolution & 24fps so they can be concatenated
-                                vf_scale = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920" if is_vertical else "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080"
-                                subprocess.run([
-                                    "ffmpeg", "-y", "-i", raw_clip_path, 
-                                    "-vf", vf_scale, "-r", "24", 
-                                    "-c:v", "libx264", "-preset", "fast", "-c:a", "copy", 
-                                    clip_path
-                                ], check=True, capture_output=True)
-                                
-                                clip_paths.append(clip_path)
-                                logging.info(f"Pixabay clip {clip_idx+1}/{clip_count} downloaded and normalized.")
-                            else:
-                                logging.error(f"Pixabay clip {clip_idx+1} failed to find footage for '{query}'")
-                        except Exception as e:
-                            logging.error(f"Pixabay clip {clip_idx+1} failed: {e}")
-                        self._check_stop()
-                    
-                    if len(clip_paths) > 1:
-                        concat_txt = bg_video_file.replace(".mp4", "_concat.txt")
-                        with open(concat_txt, "w") as cf:
-                            for cp in clip_paths: cf.write(f"file '{os.path.abspath(cp)}'\n")
-                        subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_txt, "-c", "copy", bg_video_file], check=True, capture_output=True)
-                        logging.info(f"Concatenated {len(clip_paths)} Pixabay clips into {bg_video_file}")
-                    elif len(clip_paths) == 1 and clip_paths[0] != bg_video_file:
-                        import shutil; shutil.move(clip_paths[0], bg_video_file)
-                    self.update_status(8, f"✅ {len(clip_paths)} clip(s)", 1.0) if clip_paths else self.update_status(8, "❌", 1.0)
+                    if os.path.exists(bg_video_file):
+                        os.remove(bg_video_file)
+                    try:
+                        summary = build_background(bg_mode, self.config, self.google_client, topic, script,
+                                                   self.word_timestamps_for_images, audio_len, output_dir, bg_video_file,
+                                                   log=self._visual_log)
+                        self.update_status(8, f"✅ {summary}", 1.0)
+                    except Exception as e:
+                        # Never lose the whole video over visuals: fall back to the colour background.
+                        logging.error(f"Visuals failed ({bg_mode}): {e}. Using the colour background instead.")
+                        self._visual_log(f"⚠️ Visuals failed: {e}. Using the colour background instead.")
+                        if os.path.exists(bg_video_file):
+                            os.remove(bg_video_file)
+                        self.config["BG_MODE"] = "Simple Background (Free)"
+                        bg_mode = "Simple Background (Free)"
+                        self.update_status(8, "⚠️ colour background", 1.0)
                 else:
                     logging.info(f"BG Mode is '{bg_mode}'. Skipping video generation."); self.update_status(8, "⏭️", 1.0)
             self._check_stop()
 
             final_audio = audio_file
-            if "Add Background Music" in steps_to_run and self.config.get("ADD_MUSIC", False) and os.path.exists(mixed_audio_file):
-                logging.info(f"Skipping Add Background Music, {mixed_audio_file} already exists.")
-                final_audio = mixed_audio_file
-                self.update_status(9, "☑️", 1.0)
-            elif "Add Background Music" in steps_to_run:
-                if self.config.get("ADD_MUSIC", False):
-                    self.update_status(9, "⏳", 0.2); final_audio = mix_audio_with_music(audio_file, "assets/background_music.mp3", mixed_audio_file); self.update_status(9, "✅", 1.0)
-                else: 
+            music_path = resolve_music_track(self.config.get("MUSIC_TRACK"))
+            if "Add Background Music" in steps_to_run:
+                if self.config.get("ADD_MUSIC", False) and music_path:
+                    self.update_status(9, "⏳", 0.2)
+                    volume_db = float(self.config.get("MUSIC_VOLUME_DB", -18))
+                    final_audio = mix_audio_with_music(audio_file, music_path, mixed_audio_file, music_volume_db=volume_db)
+                    self.update_status(9, "✅", 1.0)
+                else:
+                    if self.config.get("ADD_MUSIC", False):
+                        logging.warning("Background music is on, but no music track was chosen or found. Skipping music.")
                     self.update_status(9, "⏭️", 1.0)
             elif self.config.get("ADD_MUSIC", False) and os.path.exists(mixed_audio_file):
                 final_audio = mixed_audio_file
@@ -813,6 +1028,10 @@ class Pipeline:
                         "-map", final_video_map_tag,
                         "-map", f"{audio_map_index}:a:0", 
                         "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        # with captions this file is only an intermediate copy -> keep it almost lossless
+                        *(["-preset", "veryfast", "-crf", "14"] if need_captions else
+                          ["-preset", "medium", "-crf", "19", "-movflags", "+faststart"]),
+                        "-c:a", "aac", "-b:a", "192k",
                         "-t", str(audio_len), raw_video_file
                     ])
                     
@@ -828,7 +1047,8 @@ class Pipeline:
                         "ffmpeg", "-y",
                         "-i", raw_video_file,
                         "-vf", f"subtitles='{subs_path}'",
-                        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "19",
+                        "-movflags", "+faststart",
                         "-c:a", "copy",
                         final_video_file
                     ]
@@ -836,6 +1056,9 @@ class Pipeline:
                     subprocess.run(caption_cmd, check=True, capture_output=True, text=True, encoding='utf-8')
                     os.remove(raw_video_file)  # Clean up intermediate file
                     logging.info("✅ Subtitles burned in successfully.")
+                elif raw_video_file != final_video_file and os.path.exists(raw_video_file):
+                    # Captions could not be made: still deliver the video, just without subtitles.
+                    os.replace(raw_video_file, final_video_file)
 
                 # --- Brand Assets ---
                 logo_path = self.config.get("SOFTWARE_LOGO_PATH")

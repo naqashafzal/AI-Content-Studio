@@ -9,8 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from server.routers import (
     generation, publish, tools, brand, studio,
     campaigns, clipper, director, videofx,
-    explainer, social, style, timeline
-)
+    explainer, social, style, timeline, autopilot)
 from server.core.scheduler import start_scheduler
 from server.core.queue import stop_job
 from server.core.model_gateway import gateway
@@ -39,8 +38,11 @@ async def lifespan(app):
         start_workers()
         recover_pending_tasks()
         start_scheduler()
+        from server.core.autopilot import start_autopilot, stop_autopilot
+        start_autopilot()
         yield
     finally:
+        await asyncio.to_thread(stop_autopilot)
         await asyncio.to_thread(stop_scheduler)
         await asyncio.to_thread(shutdown_workers)
         lock.release()
@@ -120,6 +122,7 @@ app.include_router(tools.router, prefix="/api/tools", tags=["Tools"])
 app.include_router(publish.router, prefix="/api/publish", tags=["Publish"])
 app.include_router(studio.router, prefix="/api/studio", tags=["Studio"])
 app.include_router(campaigns.router, prefix="/api/campaigns", tags=["Campaigns"])
+app.include_router(autopilot.router, prefix="/api/autopilot", tags=["YouTube Autopilot"])
 app.include_router(social.router, prefix="/api/social", tags=["Social"])
 # Mount both /api/styles and /api/style so singular & plural frontend calls succeed
 app.include_router(style.router, prefix="/api/styles", tags=["Style Engine"])

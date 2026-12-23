@@ -3,6 +3,7 @@ from fastapi.responses import FileResponse
 import os
 import subprocess
 from pydantic import BaseModel
+from typing import Optional
 import tempfile
 import uuid
 from server.core.security import copy_upload
@@ -101,6 +102,7 @@ def convert_aspect_ratio(
 class TTSRequest(BaseModel):
     text: str
     voice: str = "Kore"
+    engine: Optional[str] = None
 
 @router.post("/tts")
 def generate_tts(req: TTSRequest):
@@ -109,6 +111,8 @@ def generate_tts(req: TTSRequest):
             raise ValueError("Text is required for speech generation.")
 
         config = load_config()
+        if req.engine:
+            config["AUDIO_ENGINE"] = req.engine
         ws_key = config.get("WAVESPEED_API_KEY") or config.get("WAVESPEED_AI_KEY") or ""
         gemini_key = config.get("GEMINI_API_KEY", "")
 

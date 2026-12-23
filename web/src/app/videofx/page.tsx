@@ -2,7 +2,8 @@
 
 import { apiFetch } from "@/lib/api";
 import { useState, useEffect, useRef } from "react";
-import { Play, Loader2, StopCircle, LogIn, Maximize, AlertCircle, SlidersHorizontal, Download } from "lucide-react";
+import { Play, Loader2, StopCircle, LogIn, Maximize, AlertCircle, SlidersHorizontal, Download, CheckCircle2 } from "lucide-react";
+import GoogleSignIn from "./GoogleSignIn";
 import Image from "next/image";
 import { API_BASE_URL, WS_BASE_URL, getMediaUrl } from "@/lib/api";
 
@@ -94,12 +95,39 @@ export default function VideoFXPage() {
     }
   };
 
-  const handleLogin = async () => {
+  // Google account for VideoFX: signed in through a live view of the studio's own browser.
+  const [google, setGoogle] = useState<{ signed_in: boolean; browser_open: boolean } | null>(null);
+  const [signInOpen, setSignInOpen] = useState(false);
+
+  const loadGoogle = async () => {
     try {
-      await apiFetch(`${API_BASE_URL}/api/videofx/login`, { method: "POST" });
-      alert("A browser window will open shortly on your computer. Please log in to your Google Account there. Your session will be saved forever, so you only need to do this once!");
+      const r = await apiFetch(`${API_BASE_URL}/api/videofx/login/status`);
+      const g = await r.json();
+      setGoogle(g);
+      return g;
     } catch (e) {
       console.error(e);
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    let alive = true;
+    apiFetch(`${API_BASE_URL}/api/videofx/login/status`).then(r => r.json()).then(g => {
+      if (!alive) return;
+      setGoogle(g);
+      if (g.browser_open) setSignInOpen(true);     // a sign-in was left open: show it again
+    }).catch(console.error);
+    return () => { alive = false; };
+  }, []);
+
+  const handleSignOut = async () => {
+    if (!confirm("Sign out of Google here? You will need to sign in again before making VideoFX clips.")) return;
+    try {
+      const r = await apiFetch(`${API_BASE_URL}/api/videofx/logout`, { method: "POST" });
+      setGoogle(await r.json());
+    } catch (e) {
+      alert(e instanceof Error ? e.message.replace(/^API error \d+ \([^)]*\): /, "") : String(e));
     }
   };
 
@@ -108,12 +136,24 @@ export default function VideoFXPage() {
       <div className="flex items-start justify-between mb-8">
         <div>
           <h1 className="text-3xl font-bold text-white tracking-tight">VideoFX Flow</h1>
-          <p className="text-zinc-400 mt-1">Generate high-quality video clips using Google VideoFX browser automation.</p>
+          <p className="text-zinc-400 mt-1">Make video clips with Google Flow (Veo), using your own connected Google account and its AI credits.</p>
         </div>
-        <button onClick={handleLogin} className="btn-secondary !w-auto text-xs px-4 py-2.5 flex items-center gap-2">
-          <LogIn className="h-4 w-4 text-[#66fcf1]" /> Connect Google Account
-        </button>
+        {google?.signed_in ? (
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+              <CheckCircle2 className="h-4 w-4" /> Google connected
+            </span>
+            <button onClick={() => setSignInOpen(true)} disabled={status === "running"} className="btn-secondary !w-auto text-xs px-3 py-2.5">Open</button>
+            <button onClick={handleSignOut} disabled={status === "running"} className="btn-secondary !w-auto text-xs px-3 py-2.5">Sign out</button>
+          </div>
+        ) : (
+          <button onClick={() => setSignInOpen(true)} disabled={status === "running"} className="btn-secondary !w-auto text-xs px-4 py-2.5 flex items-center gap-2">
+            <LogIn className="h-4 w-4 text-[#66fcf1]" /> Connect Google Account
+          </button>
+        )}
       </div>
+
+      {signInOpen && <GoogleSignIn onClose={() => { setSignInOpen(false); void loadGoogle(); }} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-4 space-y-6">
@@ -183,7 +223,7 @@ export default function VideoFXPage() {
             {status === "error" && (
               <div className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-xl flex gap-3 text-rose-300 text-sm">
                 <AlertCircle className="h-5 w-5 shrink-0 text-rose-400" />
-                <p>Generation failed. Please check the logs or ensure your Google account is logged in.</p>
+                <p>The clip was not made. The reason is the last line in the log below.</p>
               </div>
             )}
           </form>

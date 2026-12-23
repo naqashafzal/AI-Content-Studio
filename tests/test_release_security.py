@@ -70,16 +70,49 @@ def test_conversion_ignores_client_filename(tmp_path):
     assert run.call_args.args[0][-1] == result["path"]
 
 def test_oauth_requires_state_and_consumes_it_once():
-    assert client.get("/api/social/youtube/callback?code=example").status_code == 400
+    # A failed sign-in sends the browser back to the studio with an error flag; it never stores a token.
+    def rejected(response):
+        return response.status_code == 303 and "youtube=error" in response.headers["location"]
+    assert rejected(client.get("/api/social/youtube/callback?code=example", follow_redirects=False))
     state = "test-oauth-state"
     with SessionLocal() as db:
         db.add(OAuthState(state_hash=hashlib.sha256(state.encode()).hexdigest(), expires_at=datetime.utcnow()+timedelta(minutes=1)))
         db.commit()
     with TestClient(app) as browser:
         browser.cookies.set("studio_oauth_state", state)
-        with patch("server.routers.social.youtube_flow", side_effect=RuntimeError("provider unavailable")):
-            assert browser.get("/api/social/youtube/callback", params={"code": "example", "state": state}).status_code == 502
-            assert browser.get("/api/social/youtube/callback", params={"code": "example", "state": state}).status_code == 400
+        with patch("server.routers.social.youtube_flow", side_effect=RuntimeError("provider unavailable")) as flow:
+            params = {"code": "example", "state": state}
+            assert rejected(browser.get("/api/social/youtube/callback", params=params, follow_redirects=False))
+            assert flow.call_count == 1
+            # The state is single-use: a replay is turned away before Google is contacted again.
+            browser.cookies.set("studio_oauth_state", state)
+            assert rejected(browser.get("/api/social/youtube/callback", params=params, follow_redirects=False))
+            assert flow.call_count == 1
+
+
+def test_oauth_keeps_the_proof_key_between_start_and_callback():
+    # Google's sign-in starts with a one-time proof key; the callback must send the same one back.
+    from config import load_config
+    config = load_config() | {"YOUTUBE_CLIENT_ID": "1-test.apps.googleusercontent.com", "YOUTUBE_CLIENT_SECRET": "test-secret-value"}
+    with patch("server.routers.social.load_config", return_value=config), TestClient(app) as browser:
+        browser.headers.update(authorized.headers)
+        browser.cookies.update(authorized.cookies)
+        started = browser.get("/api/social/youtube/auth?back=autopilot")
+        assert started.status_code == 200 and "code_challenge=" in started.json()["auth_url"]
+        verifier = started.cookies.get("studio_oauth_verifier") or browser.cookies.get("studio_oauth_verifier")
+        state = browser.cookies.get("studio_oauth_state")
+        assert verifier and state
+        sent = {}
+
+        def fake_fetch(self, **kwargs):
+            sent["verifier"] = self.code_verifier
+            raise RuntimeError("stop before the network call")
+
+        with patch("google_auth_oauthlib.flow.Flow.fetch_token", fake_fetch):
+            done = browser.get("/api/social/youtube/callback", params={"code": "example", "state": state}, follow_redirects=False)
+        assert sent["verifier"] == verifier
+        assert done.status_code == 303 and done.headers["location"].startswith("/autopilot?youtube=error")
+
 
 def test_queued_work_is_persisted_and_resubmitted_after_restart():
     job_id = create_job("durability")

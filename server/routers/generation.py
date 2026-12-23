@@ -51,6 +51,20 @@ class GenerationRequest(BaseModel):
     script_length: Optional[str] = "Medium (~5 minutes)"
     audio_engine: Optional[str] = "Gemini API"
     video_engine: Optional[str] = "WaveSpeed AI"
+    description: Optional[str] = ""      # facts, audience, call to action (source of truth for the AI)
+    custom_script: Optional[str] = ""    # when set, research and script writing are skipped
+    music_track: Optional[str] = ""      # file name inside assets/music
+    music_volume: Optional[float] = -18  # dB applied to the music under the voice
+    website_urls: Optional[str] = ""     # Website Recording: one address per line
+    media_files: Optional[List[str]] = []  # My Images & Clips: file names inside assets/media, in order
+    illustration_style: Optional[str] = ""   # AI Illustrations: art direction shared by every picture
+    seconds_per_picture: Optional[float] = 6 # AI Illustrations: how often the picture changes
+    info_cards: Optional[bool] = True        # AI Illustrations: infographic cards (emoji, headline, number)
+    palette: Optional[str] = ""              # AI Illustrations: "bg top, bg bottom, accent" hex colours
+    kids_safe: Optional[bool] = False        # AI Illustrations: strict picture check for children's videos
+    speech_rate: Optional[str] = ""          # Edge TTS speed, e.g. "-15%" (slower) or "+10%"
+    storyboard: Optional[dict] = None        # Script Director result: scenes, spoken lines, characters
+    compact_captions: Optional[bool] = False # smaller subtitles for full-screen story pictures
 
 def run_pipeline_task(job_id: str, req: GenerationRequest):
     current_job_id.set(job_id)
@@ -79,6 +93,26 @@ def run_pipeline_task(job_id: str, req: GenerationRequest):
     config["GENERATE_TIMESTAMPS"] = req.generate_timestamps
     config["GENERATE_SNIPPETS"] = req.generate_snippets
     if req.script_length: config["SCRIPT_LENGTH"] = req.script_length
+    config["JOB_ID"] = job_id
+    config["VIDEO_DESCRIPTION"] = (req.description or "").strip()[:8000]
+    config["CUSTOM_SCRIPT"] = (req.custom_script or "").strip()[:60000]
+    config["MUSIC_TRACK"] = req.music_track or ""
+    config["MUSIC_VOLUME_DB"] = max(-40.0, min(0.0, float(req.music_volume if req.music_volume is not None else -18)))
+    config["ADD_MUSIC"] = bool(req.bg_music and req.music_track)
+    config["WEBSITE_URLS"] = (req.website_urls or "")[:2000]
+    config["MEDIA_FILES"] = [os.path.basename(n) for n in (req.media_files or [])][:60]
+    if req.illustration_style:
+        config["ILLUSTRATION_STYLE"] = req.illustration_style.strip()[:600]
+    config["SECONDS_PER_PICTURE"] = max(3.0, min(20.0, float(req.seconds_per_picture or 6)))
+    config["INFO_CARDS"] = bool(req.info_cards)
+    config["KIDS_SAFE"] = bool(req.kids_safe)
+    if req.speech_rate:
+        config["EDGE_RATE"] = req.speech_rate
+    if req.palette:
+        config["ILLUSTRATION_PALETTE"] = [c.strip() for c in req.palette.split(",") if c.strip()][:3]
+    if isinstance(req.storyboard, dict) and req.storyboard.get("scenes"):
+        config["STORYBOARD"] = req.storyboard
+    config["COMPACT_CAPTIONS"] = bool(req.compact_captions)
     
     job = _JOBS[job_id]
     stop_event = job["stop_event"]
@@ -309,3 +343,104 @@ def delete_project(project_id: str):
 def serve_media_file(path: str = Query(...)):
     from server.core.security import media_path
     return FileResponse(media_path(path), headers={"X-Content-Type-Options": "nosniff"})
+
+
+# ---------------------------------------------------------------------------
+# Background music library (assets/music)
+# ---------------------------------------------------------------------------
+@router.get("/music")
+def list_music():
+    os.makedirs(pipeline.MUSIC_DIR, exist_ok=True)
+    tracks = []
+    for name in sorted(os.listdir(pipeline.MUSIC_DIR), key=str.lower):
+        path = os.path.join(pipeline.MUSIC_DIR, name)
+        if os.path.isfile(path) and os.path.splitext(name)[1].lower() in pipeline.MUSIC_EXTENSIONS:
+            tracks.append({"name": name, "path": path.replace("\\", "/"), "size": os.path.getsize(path),
+                           "builtin": "(built-in)" in name})
+    return {"tracks": tracks}
+
+
+@router.post("/music/upload")
+def upload_music(file: UploadFile = File(...)):
+    import re as _re
+    from server.core.security import copy_upload
+    original = os.path.basename(file.filename or "")
+    stem, ext = os.path.splitext(original)
+    if ext.lower() not in pipeline.MUSIC_EXTENSIONS:
+        raise HTTPException(400, "Please upload an MP3, WAV, M4A, AAC or OGG file.")
+    stem = _re.sub(r"[^A-Za-z0-9 _.-]", "", stem).strip()[:80] or "track"
+    os.makedirs(pipeline.MUSIC_DIR, exist_ok=True)
+    name, n = f"{stem}{ext.lower()}", 2
+    while os.path.exists(os.path.join(pipeline.MUSIC_DIR, name)):
+        name, n = f"{stem} ({n}){ext.lower()}", n + 1
+    copy_upload(file.file, os.path.join(pipeline.MUSIC_DIR, name))
+    return {"name": name, "message": "Music uploaded"}
+
+
+@router.delete("/music/{name}")
+def delete_music(name: str):
+    path = pipeline.resolve_music_track(name)
+    if not path:
+        raise HTTPException(404, "Track not found")
+    if "(built-in)" in os.path.basename(path):
+        raise HTTPException(400, "Built-in tracks cannot be deleted")
+    os.remove(path)
+    return {"message": "Deleted"}
+
+
+# ---------------------------------------------------------------------------
+# "My Images & Clips" media library (assets/media)
+# ---------------------------------------------------------------------------
+def _library_folder(library: str):
+    """'media' = My Images & Clips (pictures + clips); 'stock' = the stock clip library (clips only)."""
+    from server.core.visuals import MEDIA_DIR, STOCK_CLIPS_DIR, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
+    if library == "stock":
+        return STOCK_CLIPS_DIR, VIDEO_EXTENSIONS
+    if library in ("", "media"):
+        return MEDIA_DIR, IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
+    raise HTTPException(400, "Unknown library")
+
+
+@router.get("/media-library")
+def list_media_library(library: str = "media"):
+    from server.core.visuals import VIDEO_EXTENSIONS
+    folder, allowed = _library_folder(library)
+    os.makedirs(folder, exist_ok=True)
+    items = []
+    for name in sorted(os.listdir(folder), key=lambda n: os.path.getmtime(os.path.join(folder, n)), reverse=True):
+        path = os.path.join(folder, name)
+        ext = os.path.splitext(name)[1].lower()
+        if os.path.isfile(path) and ext in allowed:
+            items.append({"name": name, "path": path.replace("\\", "/"), "size": os.path.getsize(path),
+                          "kind": "video" if ext in VIDEO_EXTENSIONS else "image"})
+    return {"items": items}
+
+
+@router.post("/media-library/upload")
+def upload_media_library(file: UploadFile = File(...), library: str = "media"):
+    import re as _re
+    from server.core.security import copy_upload
+    folder, allowed = _library_folder(library)
+    stem, ext = os.path.splitext(os.path.basename(file.filename or ""))
+    ext = ext.lower()
+    if ext not in allowed:
+        if library == "stock":
+            raise HTTPException(400, "Please upload a video clip (MP4, MOV, WEBM).")
+        raise HTTPException(400, "Please upload a picture (PNG, JPG, WEBP) or a video (MP4, MOV, WEBM).")
+    stem = _re.sub(r"[^A-Za-z0-9 _.-]", "", stem).strip()[:80] or "media"
+    os.makedirs(folder, exist_ok=True)
+    name, n = f"{stem}{ext}", 2
+    while os.path.exists(os.path.join(folder, name)):
+        name, n = f"{stem} ({n}){ext}", n + 1
+    copy_upload(file.file, os.path.join(folder, name))
+    return {"name": name, "message": "Uploaded"}
+
+
+@router.delete("/media-library/{name}")
+def delete_media_library(name: str, library: str = "media"):
+    from server.core.visuals import resolve_media
+    found = resolve_media(name, _library_folder(library)[0])
+    if not found:
+        raise HTTPException(404, "File not found")
+    os.remove(found[1])
+    return {"message": "Deleted"}

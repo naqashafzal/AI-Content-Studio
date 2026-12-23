@@ -56,6 +56,8 @@ export interface StudioConfig {
   SUBSCRIBE_MESSAGE?: string;
   SUBSCRIBE_RANDOM?: boolean;
   TEXT_ENGINE?: string;
+  FREELLMAPI_API_KEY?: string;
+  FREELLMAPI_BASE_URL?: string;
   TIMED_IMAGES_AS_SLIDESHOW?: boolean;
   VIDEO_ASPECT_RATIO?: string;
   VIDEO_CLIP_COUNT?: number;

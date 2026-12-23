@@ -104,6 +104,15 @@ _EDGE_VOICE_MAP = {
     "Rachel": "en-US-EmmaMultilingualNeural", "Drew": "en-US-AndrewMultilingualNeural",
     "Callum": "en-US-BrianMultilingualNeural",
 }
+# Microsoft sometimes switches a free voice off without notice ("No audio was received").
+# Each voice therefore has stand-ins that sound similar; the first one that answers is used for the whole video.
+_EDGE_MALE_BACKUPS = ["en-US-AndrewNeural", "en-US-BrianNeural", "en-US-GuyNeural", "en-US-ChristopherNeural",
+                      "en-GB-RyanNeural"]
+_EDGE_FEMALE_BACKUPS = ["en-US-AvaNeural", "en-US-EmmaNeural", "en-US-JennyNeural", "en-US-AriaNeural",
+                        "en-GB-SoniaNeural"]
+_EDGE_FEMALE_NAMES = re.compile(r"-(?:Ava|Emma|Jenny|Aria|Ana|Michelle|Sonia|Libby|Maisie|Natasha|Neerja|Swara|Uzma|"
+                                r"Clara|Molly|Emily|Hollie|Luna|Rosa|Leah|Asilia|Ezinne|Imani|Yan)\w*Neural$")
+_edge_voice_ok = {}  # voice -> (checked_at, working stand-in)
 
 
 def edge_voice_for(voice: str, text: str = "") -> str:
@@ -119,11 +128,38 @@ def edge_voice_for(voice: str, text: str = "") -> str:
     return _EDGE_VOICE_MAP.get(voice, "en-US-AvaMultilingualNeural" if female else "en-US-AndrewMultilingualNeural")
 
 
+def edge_voice_backups(voice: str) -> list:
+    """The voice itself, then similar free voices to use when Microsoft does not answer for it."""
+    chain = [voice]
+    if "Multilingual" in voice:
+        chain.append(voice.replace("Multilingual", ""))
+    if voice.startswith("en-"):
+        chain += _EDGE_FEMALE_BACKUPS if _EDGE_FEMALE_NAMES.search(voice) else _EDGE_MALE_BACKUPS
+    elif voice.startswith("hi-"):
+        chain += ["hi-IN-SwaraNeural", "hi-IN-MadhurNeural"]
+    elif voice.startswith("ur-"):
+        chain += ["ur-PK-UzmaNeural", "ur-PK-AsadNeural"]
+    return list(dict.fromkeys(chain))
+
+
+def _edge_rate(value, default="+0%"):
+    value = str(value or default)
+    return value if re.fullmatch(r"[+-]\d{1,2}%", value) else default
+
+
+def _edge_pitch(value):
+    value = str(value or "+0Hz")
+    return value if re.fullmatch(r"[+-]\d{1,3}Hz", value) else "+0Hz"
+
+
 def edge_tts_synthesize(script: str, output_path: str, tts_config: dict):
     """Free text-to-speech using Microsoft Edge neural voices (no API key).
 
-    Podcast scripts with "Host:"/"Guest:" lines get one voice per speaker.
-    Writes WAV (24 kHz mono) unless output_path ends in .mp3.
+    * Podcast scripts with "Host:"/"Guest:" lines get one voice per speaker.
+    * Storyboards (tts_config["STORYBOARD"]) get one voice per character (tts_config["VOICE_CAST"]) and an
+      exact time line of who speaks when, saved next to the audio as <name>_timeline.json.
+    * A voice that Microsoft has switched off is replaced by a similar one for the whole video.
+    Writes WAV (24 kHz mono) unless output_path ends in .mp3. EDGE_RATE (e.g. "-15%") changes the speed.
     """
     import asyncio
     import subprocess
@@ -131,55 +167,105 @@ def edge_tts_synthesize(script: str, output_path: str, tts_config: dict):
     import threading
     import edge_tts
 
-    text = script.split('Text :')[-1].strip() if 'Text :' in script else script
-    host = tts_config.get("HOST_NAME", "Alex")
-    guest = tts_config.get("GUEST_NAME", "Maya")
-    voice1 = tts_config.get("SPEAKER1", "Kore")
-    voice2 = tts_config.get("SPEAKER2", "Puck")
-    multi = f"{host}:" in text and f"{guest}:" in text
+    from server.core.speech_text import clean_for_speech
+    tts_config = tts_config or {}
+    edge_rate = _edge_rate(tts_config.get("EDGE_RATE"))
+    board = tts_config.get("STORYBOARD") if isinstance(tts_config.get("STORYBOARD"), dict) else None
+    timeline = None
 
-    # Build (voice, text) segments, merging consecutive lines of the same speaker.
+    # ---- what is said, by which voice: [{"voice", "pitch", "rate", "text", "speaker", "scene"}]
     segments = []
-    current_voice = voice1
-    for raw_line in text.split("\n"):
-        line = raw_line.strip()
-        if not line:
-            continue
-        if multi:
-            if line.startswith(f"{host}:"):
-                current_voice, line = voice1, line[len(host) + 1:].strip()
-            elif line.startswith(f"{guest}:"):
-                current_voice, line = voice2, line[len(guest) + 1:].strip()
-        if not line:
-            continue
-        if segments and segments[-1][0] == current_voice and len(segments[-1][1]) + len(line) < 3000:
-            segments[-1] = (current_voice, f"{segments[-1][1]}\n{line}")
-        else:
-            segments.append((current_voice, line))
+    if board and board.get("scenes"):
+        from server.core import storyboard as sb_mod
+        cast = tts_config.get("VOICE_CAST") or sb_mod.cast_voices(board, tts_config.get("SPEAKER1", "Kore"), edge_rate)
+        for line in sb_mod.flat_lines(board):
+            v = cast.get(line["speaker"]) or cast.get(sb_mod.NARRATOR) or {"voice": edge_voice_for("Kore", line["text"])}
+            segments.append({"voice": v["voice"], "pitch": _edge_pitch(v.get("pitch")), "rate": _edge_rate(v.get("rate"), edge_rate),
+                             "text": line["text"], "speaker": line["speaker"], "scene": line["scene"]})
+        timeline = []
+        multi = len({s["speaker"] for s in segments}) > 1
+    else:
+        host = tts_config.get("HOST_NAME", "Alex")
+        guest = tts_config.get("GUEST_NAME", "Maya")
+        # Only the narration is spoken: no headings, hashtags, acting notes or "Visual:" lines.
+        text = clean_for_speech(script, [host, guest])
+        voice1 = tts_config.get("SPEAKER1", "Kore")
+        voice2 = tts_config.get("SPEAKER2", "Puck")
+        multi = f"{host}:" in text and f"{guest}:" in text
+        current_voice = voice1
+        for raw_line in text.split("\n"):
+            line = raw_line.strip()
+            if not line:
+                continue
+            if multi:
+                if line.startswith(f"{host}:"):
+                    current_voice, line = voice1, line[len(host) + 1:].strip()
+                elif line.startswith(f"{guest}:"):
+                    current_voice, line = voice2, line[len(guest) + 1:].strip()
+            if not line:
+                continue
+            # Merge consecutive lines of the same speaker (more natural flow).
+            if segments and segments[-1]["name"] == current_voice and len(segments[-1]["text"]) + len(line) < 3000:
+                segments[-1]["text"] += "\n" + line
+            else:
+                segments.append({"name": current_voice, "text": line, "pitch": "+0Hz", "rate": edge_rate})
+        for seg in segments:
+            seg["voice"] = edge_voice_for(seg.pop("name"), seg["text"])
     if not segments:
         raise RuntimeError("Free TTS: the script is empty.")
-    logging.info(f"Generating audio with free Edge TTS ({len(segments)} segment(s), multi-speaker={multi})...")
+    logging.info(f"Generating audio with free Edge TTS ({len(segments)} segment(s), "
+                 f"{len({s['voice'] for s in segments})} voice(s))...")
 
     workdir = tempfile.mkdtemp(prefix="edge_tts_")
     paths = [os.path.join(workdir, f"seg_{i:04d}.mp3") for i in range(len(segments))]
 
+    async def speak(text, voice, rate, pitch, path):
+        await edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(path)
+        if os.path.getsize(path) <= 0:
+            raise RuntimeError("empty audio")
+
+    async def working_voice(voice):
+        """First voice of the backup chain that answers right now (remembered for 3 hours)."""
+        cached = _edge_voice_ok.get(voice)
+        if cached and time.time() - cached[0] < 3 * 3600:
+            return cached[1]
+        probe = os.path.join(workdir, f"probe_{abs(hash(voice))}.mp3")
+        last = None
+        for candidate in edge_voice_backups(voice):
+            for attempt in range(2):
+                try:
+                    await speak("Hello.", candidate, "+0%", "+0Hz", probe)
+                    if candidate != voice:
+                        logging.warning(f"Free voice {voice} is not answering today; using {candidate} instead.")
+                    _edge_voice_ok[voice] = (time.time(), candidate)
+                    return candidate
+                except Exception as e:
+                    last = e
+                    await asyncio.sleep(1 + attempt)
+        raise RuntimeError(f"Free TTS: no free voice is answering right now ({last}). Please try again in a few minutes.")
+
     async def synth_all():
+        resolved = {}
+        for voice in dict.fromkeys(s["voice"] for s in segments):
+            resolved[voice] = await working_voice(voice)
         semaphore = asyncio.Semaphore(4)
 
-        async def synth(i, voice, seg_text):
+        async def synth(i, seg):
             async with semaphore:
                 last = None
-                for attempt in range(4):
-                    try:
-                        await edge_tts.Communicate(seg_text, edge_voice_for(voice, seg_text)).save(paths[i])
-                        if os.path.getsize(paths[i]) > 0:
+                voices = [resolved[seg["voice"]]] + [v for v in edge_voice_backups(seg["voice"]) if v != resolved[seg["voice"]]]
+                for voice in voices[:3]:
+                    for attempt in range(3):
+                        try:
+                            await speak(seg["text"], voice, seg["rate"], seg["pitch"], paths[i])
                             return
-                    except Exception as e:  # network hiccups are common; retry
-                        last = e
-                    await asyncio.sleep(2 * (attempt + 1))
+                        except Exception as e:  # network hiccups are common; retry
+                            last = e
+                            await asyncio.sleep(2 * (attempt + 1))
+                    _edge_voice_ok.pop(seg["voice"], None)
                 raise RuntimeError(f"Free TTS failed on segment {i + 1}: {last}")
 
-        await asyncio.gather(*(synth(i, v, t) for i, (v, t) in enumerate(segments)))
+        await asyncio.gather(*(synth(i, s) for i, s in enumerate(segments)))
 
     # Run in a separate thread so this works whether or not an event loop is already running.
     errors = []
@@ -193,22 +279,70 @@ def edge_tts_synthesize(script: str, output_path: str, tts_config: dict):
     worker.start()
     worker.join()
     if errors:
+        shutil.rmtree(workdir, ignore_errors=True)
         raise RuntimeError(str(errors[0]))
 
-    list_file = os.path.join(workdir, "list.txt")
-    with open(list_file, "w", encoding="utf-8") as f:
-        for p in paths:
-            f.write(f"file '{p}'\n")
-    if output_path.lower().endswith(".mp3"):
-        codec = ["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"]
-    else:
-        codec = ["-c:a", "pcm_s16le", "-f", "wav"]
-    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list_file,
-           "-ar", "24000", "-ac", "1", *codec, output_path]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    shutil.rmtree(workdir, ignore_errors=True)
-    if result.returncode != 0 or not os.path.exists(output_path):
-        raise RuntimeError(f"Free TTS: could not join audio: {result.stderr[-400:]}")
+    try:
+        if timeline is None:
+            list_file = os.path.join(workdir, "list.txt")
+            with open(list_file, "w", encoding="utf-8") as f:
+                for p in paths:
+                    f.write(f"file '{p}'\n")
+            codec = (["-c:a", "libmp3lame", "-b:a", "192k", "-f", "mp3"] if output_path.lower().endswith(".mp3")
+                     else ["-c:a", "pcm_s16le", "-f", "wav"])
+            cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list_file,
+                   "-ar", "24000", "-ac", "1", *codec, output_path]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode != 0 or not os.path.exists(output_path):
+                raise RuntimeError(f"Free TTS: could not join audio: {result.stderr[-400:]}")
+        else:
+            # Storyboard: join sample-exact with short pauses, so pictures can follow each line precisely.
+            rate_hz = 24000
+            joined = os.path.join(workdir, "joined.wav")
+            position = 0.0
+            with wave.open(joined, "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(rate_hz)
+
+                def silence(seconds):
+                    nonlocal position
+                    frames = int(seconds * rate_hz)
+                    out.writeframes(b"\x00\x00" * frames)
+                    position += frames / rate_hz
+
+                silence(0.25)
+                for i, (seg, p) in enumerate(zip(segments, paths)):
+                    wav = p[:-4] + ".wav"
+                    # Cut the silence Microsoft adds before and after each clip; the pauses are added below.
+                    trim = ("silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.04,areverse,"
+                            "silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.10,areverse")
+                    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", p, "-af", trim, "-ar", str(rate_hz),
+                                        "-ac", "1", "-c:a", "pcm_s16le", wav], capture_output=True, text=True)
+                    if r.returncode != 0:
+                        raise RuntimeError(f"Free TTS: could not read segment {i + 1}: {r.stderr[-200:]}")
+                    with wave.open(wav, "rb") as w:
+                        frames = w.readframes(w.getnframes())
+                    start = position
+                    out.writeframes(frames)
+                    position += len(frames) / 2 / rate_hz
+                    timeline.append({"i": i, "scene": seg["scene"], "speaker": seg["speaker"], "text": seg["text"],
+                                     "start": round(start, 3), "end": round(position, 3)})
+                    if i + 1 < len(segments):
+                        nxt = segments[i + 1]
+                        silence(0.7 if nxt["scene"] != seg["scene"] else 0.32 if nxt["speaker"] != seg["speaker"] else 0.18)
+                silence(0.6)
+            if output_path.lower().endswith(".mp3"):
+                r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", joined, "-c:a", "libmp3lame", "-b:a", "192k",
+                                    output_path], capture_output=True, text=True)
+                if r.returncode != 0:
+                    raise RuntimeError(f"Free TTS: could not save audio: {r.stderr[-300:]}")
+            else:
+                shutil.copyfile(joined, output_path)
+            with open(os.path.splitext(output_path)[0] + "_timeline.json", "w", encoding="utf-8") as f:
+                json.dump({"duration": round(position, 3), "lines": timeline}, f, indent=1, ensure_ascii=False)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
     logging.info(f"Free Edge TTS audio saved to {output_path}")
 
 # --- Style Profiles: Single source of truth for all content styles ---
@@ -358,10 +492,14 @@ class GoogleClient:
             self.text_model = genai.GenerativeModel(GEMINI_TEXT_MODEL, safety_settings=self.safety_settings)
 
     def _text_engine(self) -> str:
-        """Selected text engine; falls back to free OmniRoute when Gemini has no key."""
+        """Selected text engine; falls back to the free router when Gemini has no key."""
+        from server.core.free_ai import FREE_AUTO_ENGINE, freellmapi_configured
         engine = self.config.get("TEXT_ENGINE", "Gemini API")
-        if engine == "Gemini API" and not self.api_key and omniroute_configured(self.config):
-            return OMNIROUTE_ENGINE
+        if engine == "Gemini API" and not self.api_key:
+            if freellmapi_configured(self.config):
+                return FREE_AUTO_ENGINE
+            if omniroute_configured(self.config):
+                return OMNIROUTE_ENGINE
         return engine
 
     def _use_free_tts(self, tts_config: dict) -> bool:
@@ -371,6 +509,10 @@ class GoogleClient:
     def _generate_text(self, prompt: str, as_json=False) -> str:
         """Dynamically routes text generation to OmniRoute, Gemini, WaveSpeed, or Ollama."""
         engine = self._text_engine()
+
+        from server.core.free_ai import FREE_AUTO_ENGINE, FREELLMAPI_ENGINE, smart_chat
+        if engine in (FREE_AUTO_ENGINE, FREELLMAPI_ENGINE):
+            return smart_chat(self.config, prompt, as_json=as_json)
 
         if engine == OMNIROUTE_ENGINE:
             if not omniroute_configured(self.config):
@@ -442,9 +584,13 @@ class GoogleClient:
             language_instruction = f"All output text must be written in {language}."
 
         engine = self._text_engine()
+        brief = (self.config.get("VIDEO_DESCRIPTION") or "").strip()
+        brief_text = (f"The client provided this brief. Treat it as the source of truth, keep every fact in it, "
+                      f"and do not invent features, prices or claims that contradict it:\n{brief}\n") if brief else ""
 
         prompt = (
             f"You are a research analyst. Create a single, comprehensive summary on the topic '{topic}'. "
+            f"{brief_text}"
             f"Use Google Search to find key sub-topics, entities, and controversies. "
             f"Also, incorporate these recent news headlines if relevant:\n{external_data}\n"
             "Your summary must cover the topic's background, why it is trending, key facts, primary controversies, and future outlook. "
@@ -550,6 +696,21 @@ class GoogleClient:
         target_words = word_limits.get(script_length, "STRICTLY between 700 to 800 words in total")
         length_instruction = f"CRITICAL REQUIREMENT: The total word count MUST be {target_words}. Do not exceed this limit under any circumstances."
         story_arc_prompt = f"Structure the script to follow the '{story_arc}' narrative arc." if story_arc != "None" else ""
+        brief = (config.get("VIDEO_DESCRIPTION") or self.config.get("VIDEO_DESCRIPTION") or "").strip()
+        brief_block = (
+            "**CLIENT BRIEF (source of truth: use these facts, names and the call to action; "
+            "never invent features, prices, statistics or claims that are not in the brief or research):**\n"
+            f"{brief}\n"
+        ) if brief else ""
+
+        tone_text = re.sub(r"^\(|\)$", "", tts_instruction.strip())
+        spoken_only_rules = (
+            "- OUTPUT IS READ ALOUD BY A TEXT-TO-SPEECH VOICE, WORD FOR WORD. Write ONLY the words to be spoken.\n"
+            "- NEVER include: acting notes or tone labels (nothing in parentheses or brackets, e.g. no \"(Excited tone)\" "
+            "or \"[Pause]\"), headings or titles, markdown symbols (#, *, **, -), hashtags, emojis, scene numbers, "
+            "timestamps, \"Visual:\" / \"On-screen text:\" / \"Music:\" lines, or camera directions.\n"
+            "- Write web addresses the way they are said, e.g. querynza.com (no https://)."
+        )
 
         if is_podcast_mode:
             logging.info("Generating DUAL-SPEAKER script for Podcast mode.")
@@ -566,7 +727,7 @@ You are an expert scriptwriter. Create an engaging dual-host podcast script.
 **CONTENT STYLE:** {content_style}
 **STYLE INSTRUCTION:** {script_instruction}
 **TOPIC:** {topic}
-
+{brief_block}
 **HOSTS:**
 - Host ({host}): {host_persona}
 - Guest ({guest}): {guest_persona}
@@ -574,7 +735,8 @@ You are an expert scriptwriter. Create an engaging dual-host podcast script.
 **DIALOGUE RULES (CRITICAL):**
 - Simulate a real unscripted conversation. Use natural fillers ("Right," "Wow," "So...").
 - Keep speaking turns short (2-3 sentences). The host must REACT to the guest.
-- VOCAL TONE: The overall vocal style should be: {tts_instruction}. Add brief, varied acting notes in parentheses occasionally (e.g., (Laughs), (Surprised), (Thoughtful)). Do NOT repeat the same direction on every line.
+- VOCAL TONE: {tone_text}. Show this tone through word choice and rhythm only.
+{spoken_only_rules}
 
 **STRUCTURE:** Cold Open/Hook → Introduction → Main Discussion → Conclusion → Outro
 
@@ -601,12 +763,12 @@ You are an expert scriptwriter specializing in '{content_style}' content. Create
 **CONTENT STYLE:** {content_style}
 **STYLE INSTRUCTION:** {script_instruction}
 **TOPIC:** {topic}
-**NARRATOR PERSONA:** {narrator_persona}
+{brief_block}**NARRATOR PERSONA:** {narrator_persona}
 
 **SCRIPT REQUIREMENTS:**
 - This is a single-voice narration. Write ONLY the narration — no speaker labels.
-- VOCAL TONE: The overall vocal style should be: {tts_instruction}. Add brief, varied acting notes in parentheses occasionally (e.g., (Chuckles), (Serious tone)).
-- Example: (Enthusiastically) The story begins...
+- VOCAL TONE: {tone_text}. Show this tone through word choice and rhythm only.
+{spoken_only_rules}
 - {language_instruction}
 - {length_instruction}
 - {story_arc_prompt}
@@ -617,7 +779,7 @@ You are an expert scriptwriter specializing in '{content_style}' content. Create
 ```
 {research}
 ```
-Generate the complete script now, ensuring all vocal directions match the '{content_style}' style.
+Generate the complete script now: only the words the narrator says, in the '{content_style}' style.
 """
 
         return self._generate_text(prompt)
@@ -759,18 +921,24 @@ Generate the complete script now, ensuring all vocal directions match the '{cont
 
     @handle_api_errors
     def generate_tts(self, script: str, output_path: str, tts_config: dict):
-        if self._use_free_tts(tts_config):
+        board = tts_config.get("STORYBOARD") or self.config.get("STORYBOARD")
+        many_voices = isinstance(board, dict) and len(board.get("speakers") or []) > 1
+        if self._use_free_tts(tts_config) or many_voices:
             merged = {**self.config, **tts_config}
             return edge_tts_synthesize(script, output_path, merged)
         logging.info("Generating audio with real Gemini TTS...")
-        
-        script_for_api = script.split('Text :')[-1].strip() if 'Text :' in script else script
-        
+        from server.core.speech_text import clean_for_speech
+
         api_url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_TTS_MODEL}:generateContent?key={self.api_key}"
-        
+
         is_podcast_mode = tts_config.get("CONTENT_STYLE") == "Podcast"
         host_name = tts_config.get("HOST_NAME", "Alex")
         guest_name = tts_config.get("GUEST_NAME", "Maya")
+        # Only the narration is sent; the tone goes in the instruction so it is never read aloud.
+        script_for_api = clean_for_speech(script, [host_name, guest_name])
+        if not script_for_api:
+            raise RuntimeError("TTS failed: the script has no spoken text after removing notes and headings.")
+        voice_style = re.sub(r"^\(|\)$", "", get_style_profile(tts_config.get("CONTENT_STYLE", "Podcast"))["tts"].strip())
         
         is_multi_speaker_script = is_podcast_mode and f"{host_name}:" in script_for_api and f"{guest_name}:" in script_for_api
         if is_multi_speaker_script:
@@ -807,7 +975,8 @@ Generate the complete script now, ensuring all vocal directions match the '{cont
             instruction = (
                 "You are a highly realistic human voice actor. Deliver the following script with "
                 "natural emotion, dynamic pacing, breathing, and conversational tone to completely "
-                "eliminate any robotic feel. Do not read this instruction, ONLY read the script:\\n\\n"
+                f"eliminate any robotic feel. Voice style: {voice_style}. "
+                "Do not read this instruction, ONLY read the script:\n\n"
             )
             
             payload = {

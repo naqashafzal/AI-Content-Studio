@@ -106,7 +106,7 @@ export default function SettingsPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Pixabay Media API Key</label>
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Pixabay API Key (optional)</label>
               <input 
                 type="password" 
                 value={config.PIXABAY_API_KEY || ""} 
@@ -114,7 +114,49 @@ export default function SettingsPage() {
                 className="modern-input" 
                 placeholder="Pixabay key for royalty-free stock..." 
               />
-              <span className="text-[10px] text-zinc-500">Stock footage B-roll retrieval engine.</span>
+              <span className="text-[10px] text-zinc-500">Optional. Stock video works without it; a key adds Pixabay clips.</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">FreeLLMAPI Key &amp; Address</label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="password"
+                  value={config.FREELLMAPI_API_KEY || ""}
+                  onChange={e => updateConfig("FREELLMAPI_API_KEY", e.target.value)}
+                  className="modern-input"
+                  placeholder="freellmapi-..."
+                />
+                <input
+                  type="text"
+                  value={config.FREELLMAPI_BASE_URL || ""}
+                  onChange={e => updateConfig("FREELLMAPI_BASE_URL", e.target.value)}
+                  className="modern-input"
+                  placeholder="http://127.0.0.1:3011/v1"
+                />
+              </div>
+              <span className="text-[10px] text-zinc-500">Free text and pictures from many providers. Used first by &quot;Free Auto&quot; and by YouTube Autopilot.</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">YouTube Client ID &amp; Secret (Google Cloud)</label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={config.YOUTUBE_CLIENT_ID || ""}
+                  onChange={e => updateConfig("YOUTUBE_CLIENT_ID", e.target.value)}
+                  className="modern-input"
+                  placeholder="....apps.googleusercontent.com"
+                />
+                <input
+                  type="password"
+                  value={config.YOUTUBE_CLIENT_SECRET || ""}
+                  onChange={e => updateConfig("YOUTUBE_CLIENT_SECRET", e.target.value)}
+                  className="modern-input"
+                  placeholder="GOCSPX-..."
+                />
+              </div>
+              <span className="text-[10px] text-zinc-500">Needed to upload to YouTube. Redirect URI in Google Cloud: https://video.wideupmedia.one/api/social/youtube/callback</span>
             </div>
 
             <div className="space-y-1.5">
@@ -167,7 +209,7 @@ export default function SettingsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
               <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">LLM Engine</label>
-              <TabSelect options={["OmniRoute", "Gemini API", "WaveSpeed AI", "Ollama"]} value={config.TEXT_ENGINE || "Gemini API"} onChange={v => updateConfig("TEXT_ENGINE", v)} />
+              <TabSelect options={["Free Auto (FreeLLMAPI + OmniRoute)", "FreeLLMAPI", "OmniRoute", "Gemini API", "WaveSpeed AI", "Ollama"]} value={config.TEXT_ENGINE || "Gemini API"} onChange={v => updateConfig("TEXT_ENGINE", v)} />
             </div>
 
             <div className="space-y-2">

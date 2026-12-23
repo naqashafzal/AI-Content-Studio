@@ -19,7 +19,8 @@ import {
   Activity,
   Zap,
   Coffee,
-  Heart
+  Heart,
+  MessageSquare
 } from "lucide-react";
 
 export function Sidebar() {
@@ -40,6 +41,8 @@ export function Sidebar() {
       items: [
         { name: "Magic Clipper", href: "/clipper", icon: Scissors },
         { name: "Movie Explainer", href: "/explainer", icon: Clapperboard },
+        { name: "YouTube Autopilot", href: "/autopilot", icon: Bot, badge: "New" },
+        { name: "AI Controller", href: "/controller", icon: MessageSquare, badge: "AI" },
         { name: "Auto-Pilot Bots", href: "/campaigns", icon: Bot },
         { name: "Brand & Styles", href: "/brand", icon: Layers },
       ]

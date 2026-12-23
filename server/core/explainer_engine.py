@@ -94,10 +94,11 @@ class ExplainerEngine:
                 return f.read()
                 
         self.log("Transcribing audio using Whisper (this may take a while)...", 0.20)
-        from pipeline import get_whisper_model
+        from pipeline import get_whisper_model, WHISPER_LOCK
         # Use cached 'tiny' model to speed up local CPU transcription
-        model = get_whisper_model("tiny")
-        result = model.transcribe(self.audio_path)
+        with WHISPER_LOCK:  # shared model is not thread-safe
+            model = get_whisper_model("tiny")
+            result = model.transcribe(self.audio_path)
         
         transcript_text = ""
         for seg in result["segments"]:
