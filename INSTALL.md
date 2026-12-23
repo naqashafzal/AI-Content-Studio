@@ -8,7 +8,7 @@ Before touching the code, you need to ensure three core dependencies are install
 
 ### 1. Python 3.12
 - **Windows:** Download from [python.org](https://www.python.org/downloads/). During the installer, **ensure you check the box that says "Add Python to PATH"**.
-- **Mac:** Install via Homebrew: `brew install python`
+- **Mac (Apple Silicon, macOS 14 or newer):** Install the pinned Python version with Homebrew: `brew install python@3.12`. Confirm `python3.12 --version` and `uname -m` (expected: `arm64`). The pinned PyTorch version requires macOS 14+ on Apple Silicon; Intel Macs and older macOS versions have not been validated.
 
 ### 2. Node.js (v22+)
 - Download and install the LTS version from [nodejs.org](https://nodejs.org/). This will install both `node` and `npm`.
@@ -47,7 +47,8 @@ The backend handles the AI video processing, downloading, and API interactions.
 
 2. Create a virtual environment to isolate the Python dependencies:
    ```bash
-   python -m venv .venv
+   python -m venv .venv  # Windows / Linux, with Python 3.12 selected
+   # On macOS use: python3.12 -m venv .venv
    ```
 
 3. Activate the virtual environment:
@@ -56,10 +57,8 @@ The backend handles the AI video processing, downloading, and API interactions.
 
 4. Install all required Python packages (FastAPI, yt-dlp, whisper, etc.):
    ```bash
-   pip install -r requirements.txt
-   
-   # Note: Ensure python-multipart is installed for file uploads to work:
-   pip install python-multipart
+   python -m pip install -r requirements.txt
+   python -m pip check
    ```
 
 ---
@@ -92,7 +91,7 @@ macOS/Linux: `export STUDIO_SECURE_COOKIES=false`). Then run:
 ```bash
 python server/main.py
 ```
-*(The backend runs on http://localhost:8008)*
+*(The backend runs on http://127.0.0.1:8008.)* Before opening the Studio, visit `http://127.0.0.1:8008/health`. It should return JSON containing `status: ok`. If it does not, check the backend terminal for the first error (do not share keys or tokens). Keep that terminal running.
 
 **Terminal 2 (Frontend):**
 Navigate to the `web` folder, then run:
