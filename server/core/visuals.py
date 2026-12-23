@@ -30,11 +30,12 @@ OPENVERSE_MODE = "Free Photos (Openverse)"
 GEMINI_PICTURES_MODE = "AI Pictures (Gemini)"
 STOCK_VIDEO_MODE = "Stock Video (Free)"
 ILLUSTRATION_MODE = "AI Illustrations (Free)"
+CARTOON_MODE = "3D Cartoon (Free)"  # real 3D animation drawn on this server (server/core/cartoon3d)
 DEFAULT_ILLUSTRATION_STYLE = ("flat 2D vector cartoon illustration, bold clean outlines, bright friendly colours, "
                               "simple shapes, explainer-video style, clear focal point, plain background")
 LEGACY_STOCK_VIDEO_MODE = "Stock Video (Pixabay)"  # old name, still accepted
 VISUAL_MODES = {WEBSITE_MODE, MY_MEDIA_MODE, OPENVERSE_MODE, GEMINI_PICTURES_MODE, STOCK_VIDEO_MODE,
-                LEGACY_STOCK_VIDEO_MODE, ILLUSTRATION_MODE}
+                LEGACY_STOCK_VIDEO_MODE, ILLUSTRATION_MODE, CARTOON_MODE}
 
 MEDIA_DIR = os.path.join("assets", "media")
 STOCK_CLIPS_DIR = os.path.join("assets", "stock_clips")  # the user's own reusable stock footage
@@ -1291,12 +1292,29 @@ def build_illustrations(google_client, config, topic, texts, total_duration, wid
 
 
 # --------------------------------------------------------------------------- entry point
-def build_background(mode, config, google_client, topic, script, words, audio_len, output_dir, out_path, log=logging.info):
-    """Create background.mp4 for one of VISUAL_MODES. Returns a short status text."""
+def build_background(mode, config, google_client, topic, script, words, audio_len, output_dir, out_path, log=logging.info,
+                     stop=None):
+    """Create background.mp4 for one of VISUAL_MODES. Returns a short status text.
+    stop: optional function that returns True when the user pressed Stop (long renders check it)."""
     aspect = config.get("VIDEO_ASPECT_RATIO", "16:9")
     width, height = output_size(aspect)
     duration = max(3.0, float(audio_len or 0) or 30.0)
     workdir = os.path.join(output_dir, "visuals")
+    if mode == CARTOON_MODE:
+        from server.core import cartoon3d
+        try:
+            return cartoon3d.build_cartoon(google_client, config, topic, script, words, duration, aspect, workdir, out_path, log,
+                                           output_dir=output_dir, timeline=load_timeline(output_dir), stop=stop)
+        except cartoon3d.RenderStopped:
+            raise
+        except Exception as e:
+            # the 3D studio needs Chromium and a virtual screen on the server; never lose the video over it
+            logging.exception("3D cartoon failed")
+            log(f"⚠️ The 3D animation could not be drawn ({str(e)[:200]}). Using AI illustrations instead.")
+            if os.path.exists(out_path):
+                os.remove(out_path)
+            return build_background(ILLUSTRATION_MODE, config, google_client, topic, script, words, audio_len,
+                                    output_dir, out_path, log) + " (illustrations; 3D animation unavailable)"
     if mode == WEBSITE_MODE:
         urls = [u for u in re.split(r"[\s,]+", config.get("WEBSITE_URLS") or "") if u.strip()]
         urls = urls or find_urls(topic, config.get("VIDEO_DESCRIPTION", ""))

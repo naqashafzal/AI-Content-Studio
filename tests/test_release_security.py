@@ -29,6 +29,16 @@ def test_default_auth_and_cookie_session():
         browser.delete("/api/session")
         assert browser.get("/api/config").status_code == 401
 
+def test_token_login_switch(monkeypatch):
+    """STUDIO_AUTH_DISABLED: unset or "true" = no token asked (login gateway in front), "false" = token needed."""
+    from server.core.security import is_auth_enabled
+    monkeypatch.delenv("STUDIO_AUTH_DISABLED", raising=False)
+    assert is_auth_enabled() is False
+    assert client.get("/api/config").status_code == 200
+    monkeypatch.setenv("STUDIO_AUTH_DISABLED", "false")
+    assert is_auth_enabled() is True
+    assert client.get("/api/config").status_code == 401
+
 def test_websocket_requires_auth_and_origin():
     job_id = create_job("websocket security")
     with pytest.raises(WebSocketDisconnect):

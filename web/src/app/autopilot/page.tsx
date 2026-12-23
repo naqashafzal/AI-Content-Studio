@@ -19,7 +19,7 @@ type Channel = {
   bible: Bible | null; plan_error?: string; waiting_reason?: string; youtube?: { title: string } | null;
   youtube_connected: boolean; youtube_uses_main_account: boolean; videos_today: number;
   topics_done_count: number; recent_topics: string[]; product_info?: string;
-  also_short?: boolean; source_kind?: string;
+  also_short?: boolean; source_kind?: string; visuals?: string;
 };
 type Episode = {
   id: string; channel_id: string; job_id: string; status: string; stage: string; topic: string; title: string;
@@ -589,6 +589,13 @@ export default function AutopilotPage() {
                             <select className="modern-select mt-1" disabled={c.length === SHORT_LENGTH} value={c.also_short && c.length !== SHORT_LENGTH ? "yes" : "no"} onChange={e => act("short", () => post(`/api/autopilot/channels/${c.id}`, { also_short: e.target.value === "yes" }, "PATCH"))}>
                               <option className="bg-black" value="no">{c.length === SHORT_LENGTH ? "Every video is already a Short" : "No"}</option>
                               <option className="bg-black" value="yes">Yes, also make and upload a Short</option>
+                            </select>
+                          </label>
+                          <label className="text-xs text-zinc-500 col-span-2">Pictures
+                            <select className="modern-select mt-1" value={c.visuals || ""} onChange={e => act("visuals", () => post(`/api/autopilot/channels/${c.id}`, { visuals: e.target.value }, "PATCH"))}>
+                              <option className="bg-black" value="">Automatic (3D cartoon when the story has characters)</option>
+                              <option className="bg-black" value="3d">3D cartoon animation (characters move and talk)</option>
+                              <option className="bg-black" value="pictures">AI illustrations (drawn pictures)</option>
                             </select>
                           </label>
                           <label className="text-xs text-zinc-500">Voice

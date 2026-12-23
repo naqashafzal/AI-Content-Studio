@@ -1,0 +1,13 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>3D cartoon renderer</title>
+<style>html, body { margin: 0; background: #000; overflow: hidden; } canvas { display: block; }</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>window.addEventListener('error', (e) => { window.FAILED = String(e.message || e.error || e); });</script>
+<script type="module" src="./engine.js"></script>
+</body>
+</html>

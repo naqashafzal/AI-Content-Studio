@@ -741,7 +741,8 @@ class Pipeline:
                         self.word_timestamps_for_images = correct_caption_words(heard, sanitize_for_tts(said)) if heard else heard
                         if need_captions and self.word_timestamps_for_images:
                             plain_words = bool(board or self.config.get("KIDS_SAFE")
-                                               or "Illustration" in str(self.config.get("BG_MODE", "")))
+                                               or "Illustration" in str(self.config.get("BG_MODE", ""))
+                                               or "3D Cartoon" in str(self.config.get("BG_MODE", "")))
                             caption_opts = {"emojis": False} if plain_words else {}
                             tall = str(self.config.get("VIDEO_ASPECT_RATIO", "16:9")).startswith("9:16")
                             if tall and "Illustration" in str(self.config.get("BG_MODE", "")) and not self.config.get("COMPACT_CAPTIONS"):
@@ -750,7 +751,9 @@ class Pipeline:
                             write_caption_file(self.word_timestamps_for_images, captions_file,
                                                self.config.get("VIDEO_ASPECT_RATIO", "16:9"),
                                                caption_opts or None,
-                                               compact=bool(self.config.get("COMPACT_CAPTIONS")))
+                                               # 3D cartoon: small words, so they do not cover the characters
+                                               compact=bool(self.config.get("COMPACT_CAPTIONS")
+                                                            or "3D Cartoon" in str(self.config.get("BG_MODE", ""))))
                         try:
                             with open(timestamps_file, "w") as f:
                                 json.dump(self.word_timestamps_for_images, f)
@@ -855,9 +858,12 @@ class Pipeline:
                     try:
                         summary = build_background(bg_mode, self.config, self.google_client, topic, script,
                                                    self.word_timestamps_for_images, audio_len, output_dir, bg_video_file,
-                                                   log=self._visual_log)
+                                                   log=self._visual_log, stop=self.stop_event.is_set)
                         self.update_status(8, f"✅ {summary}", 1.0)
+                    except InterruptedError:
+                        raise
                     except Exception as e:
+                        self._check_stop()      # a stopped 3D render is a stop, not a failed picture step
                         # Never lose the whole video over visuals: fall back to the colour background.
                         logging.error(f"Visuals failed ({bg_mode}): {e}. Using the colour background instead.")
                         self._visual_log(f"⚠️ Visuals failed: {e}. Using the colour background instead.")

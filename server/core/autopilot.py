@@ -93,6 +93,16 @@ LENGTHS = {
     "Extra long (~10 min)": {"words": 1400, "aspect": "16:9", "seconds_per_picture": 8},
 }
 UPLOAD_MODES = ["off", "private", "unlisted", "public"]
+# How the pictures of a video are made. "" = automatic: scripts with speaking characters become a 3D cartoon
+# (the same characters in every shot, moving mouths), everything else uses drawn AI illustrations.
+VISUALS = {"3d": "3D Cartoon (Free)", "pictures": "AI Illustrations (Free)"}
+
+
+def pick_visuals(choice, board):
+    """The studio look (BG_MODE) for one video."""
+    if choice in VISUALS:
+        return VISUALS[choice]
+    return VISUALS["3d"] if (board or {}).get("characters") else VISUALS["pictures"]
 
 # token cost guesses per agent (used before any real history exists)
 AGENTS = [
@@ -883,10 +893,15 @@ def _watch_production(eid, job_id, stop):
                 continue
             pictures = len(glob.glob(os.path.join(folder, "visuals", "illustration_*.png")))
             clips = len(glob.glob(os.path.join(folder, "visuals", "part_*.mp4")))
+            drawn = len(glob.glob(os.path.join(folder, "visuals", "seg_*.mp4")))
             if os.path.exists(os.path.join(folder, "final_podcast_video_raw.mp4")):
                 stage = "Adding the captions"
             elif os.path.exists(os.path.join(folder, "background.mp4")):
                 stage = "Joining voice, music and pictures"
+            elif drawn:
+                stage = f"Drawing the 3D animation ({drawn * 2.4:.0f} seconds of video ready)"
+            elif os.path.exists(os.path.join(folder, "visuals", "cartoon_show.json")):
+                stage = "Building the 3D characters and places"
             elif clips:
                 stage = f"Animating the pictures ({clips} of {max(clips, pictures)})"
             elif pictures:
@@ -923,7 +938,7 @@ def run_episode(job_id, channel_id, topic_override=""):
     kind = (source or {}).get("kind") or "topic"
     if source:  # a single video brings its own choices (look, language, voice, upload...)
         ch = {**ch, **{k: v for k, v in (source.get("options") or {}).items()
-                       if k in ("language", "voice", "upload", "also_short", "captions", "music", "account_channel")
+                       if k in ("language", "voice", "upload", "also_short", "captions", "music", "account_channel", "visuals")
                        and v not in (None, "")}}
     free_ai.start_meter()
     before = free_ai.budget_status(config)["used_today"]
@@ -954,12 +969,15 @@ def run_episode(job_id, channel_id, topic_override=""):
         fmt = FORMATS[made["format"]]
         aspect = made["aspect"]
         music = fmt["music"] if ch.get("music", True) else ""
+        look = pick_visuals(ch.get("visuals") or "", board)
+        cartoon = look == VISUALS["3d"]
+        update_episode(eid, visuals="3d" if cartoon else "pictures")
         req = GenerationRequest(
             topic=seo["title"][:80], description=made["brief"],
             custom_script=made.get("custom_script") or script, start_point="Deep Research",
             content_style=("Kids Story" if made["made_for_kids"] else {"Product Explainer": "Product Ad", "Story / Fable": "Story"}
                            .get(made["format"], "Documentary")), style="Illustrated",
-            voice=ch.get("voice") or fmt["voice"], aspect_ratio=aspect, bg_mode="AI Illustrations (Free)",
+            voice=ch.get("voice") or fmt["voice"], aspect_ratio=aspect, bg_mode=look,
             bg_music=bool(music), music_track=music, music_volume=-20 if made["format"] != "Kids Song / Nursery Rhyme" else -14,
             auto_captions=bool(ch.get("captions", True)), generate_seo=False, generate_thumbnail=False,
             generate_timestamps=False, audio_engine="Edge TTS (Free)", illustration_style=made["style"],
@@ -968,7 +986,8 @@ def run_episode(job_id, channel_id, topic_override=""):
             kids_safe=bool(made["made_for_kids"]),
             speech_rate=ch.get("speech_rate") or made.get("speech_rate") or ("-15%" if fmt["kids"] else "+0%"),
             storyboard=board, compact_captions=bool(made.get("compact_captions")))
-        log("🎬 Producer: voice, illustrations, music and captions...", "Producing video", 0.22)
+        log("🎬 Producer: voice, 3D animation, music and captions..." if cartoon else
+            "🎬 Producer: voice, illustrations, music and captions...", "Producing video", 0.22)
         watching = threading.Event()
         threading.Thread(target=_watch_production, args=(eid, job_id, watching), daemon=True).start()
         try:

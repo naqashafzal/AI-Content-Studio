@@ -30,6 +30,7 @@ class ChannelCreate(BaseModel):
     name: Optional[str] = ""
     start_now: bool = True
     also_short: bool = False     # also post a vertical teaser Short of every long video
+    visuals: Optional[str] = ""  # "" automatic, "3d" = 3D cartoon animation, "pictures" = AI illustrations
 
 
 class ChannelUpdate(BaseModel):
@@ -46,6 +47,7 @@ class ChannelUpdate(BaseModel):
     music: Optional[bool] = None
     captions: Optional[bool] = None
     also_short: Optional[bool] = None
+    visuals: Optional[str] = None
 
 
 class FreeAISettings(BaseModel):
@@ -73,6 +75,7 @@ class VideoChoices(BaseModel):
     captions: Optional[bool] = True
     music: Optional[bool] = True
     account_channel: Optional[str] = ""  # use the YouTube account connected to this channel
+    visuals: Optional[str] = ""      # "" automatic, "3d" = 3D cartoon animation, "pictures" = AI illustrations
 
 
 class ScriptText(BaseModel):
@@ -128,7 +131,8 @@ def _choices(req: VideoChoices):
     return {"title": (req.title or "").strip()[:100], "format": req.format if req.format in ap.FORMATS else "",
             "aspect": req.aspect if req.aspect in ap.ASPECTS else "", "voice": (req.voice or "").strip()[:60],
             "language": (req.language or "English").strip()[:40], "upload": upload, "also_short": bool(req.also_short),
-            "captions": bool(req.captions), "music": bool(req.music), "account_channel": account}
+            "captions": bool(req.captions), "music": bool(req.music), "account_channel": account,
+            "visuals": req.visuals if req.visuals in ap.VISUALS else ""}
 
 
 def _youtube_overview(config):
@@ -210,6 +214,8 @@ def create_channel(req: ChannelCreate):
                                  "'My script → video' and paste it there: then only the spoken lines are read aloud.")
     ch = ap.create_channel(req.idea, req.format, req.length, req.language, req.videos_per_day, req.upload,
                            req.voice, req.product_info, req.name, also_short=req.also_short)
+    if req.visuals in ap.VISUALS:
+        ch = ap.update_channel(ch["id"], visuals=req.visuals) or ch
     config = load_config()
 
     def plan_then_start():
@@ -234,6 +240,8 @@ def edit_channel(cid: str, req: ChannelUpdate):
         raise HTTPException(400, "Unknown length")
     if "upload" in fields and fields["upload"] not in ap.UPLOAD_MODES:
         raise HTTPException(400, "Unknown upload mode")
+    if "visuals" in fields and fields["visuals"] not in ap.VISUALS:
+        fields["visuals"] = ""       # anything else means: choose automatically
     if "videos_per_day" in fields:
         fields["videos_per_day"] = max(0.0, min(10.0, float(fields["videos_per_day"])))
     if fields.get("active"):
