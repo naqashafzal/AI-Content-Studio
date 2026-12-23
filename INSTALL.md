@@ -31,8 +31,11 @@ FFmpeg is the video processing engine that slices, crops, and burns subtitles in
 
 **Mac Installation:**
 ```bash
-brew install ffmpeg
+brew install ffmpeg-full
+export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"
+ffmpeg -hide_banner -filters | grep -E '[[:space:]]subtitles[[:space:]]'
 ```
+The standard Homebrew `ffmpeg` formula may omit libass and fail to burn captions. Keep the full build first on your PATH when launching the backend (add the export to your shell profile for later sessions).
 
 ---
 
