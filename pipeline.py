@@ -857,6 +857,9 @@ class Pipeline:
                     self.update_status(8, "⏳", 0.2)
                     if os.path.exists(bg_video_file):
                         os.remove(bg_video_file)
+                    no_pictures = os.path.join(output_dir, "no_pictures.txt")   # read by All Videos
+                    if os.path.exists(no_pictures):
+                        os.remove(no_pictures)
                     try:
                         summary = build_background(bg_mode, self.config, self.google_client, topic, script,
                                                    self.word_timestamps_for_images, audio_len, output_dir, bg_video_file,
@@ -873,6 +876,11 @@ class Pipeline:
                             os.remove(bg_video_file)
                         self.config["BG_MODE"] = "Simple Background (Free)"
                         bg_mode = "Simple Background (Free)"
+                        try:    # so the video is not shown as a normal finished video
+                            with open(no_pictures, "w", encoding="utf-8") as f:
+                                f.write(str(e)[:500])
+                        except OSError:
+                            pass
                         self.update_status(8, "⚠️ colour background", 1.0)
                 else:
                     logging.info(f"BG Mode is '{bg_mode}'. Skipping video generation."); self.update_status(8, "⏭️", 1.0)

@@ -164,6 +164,6 @@ def render_video(req: RenderRequest):
         # Run rendering in background (or foreground if we want to block, but it takes long)
         threading.Thread(target=_run_render_task, args=(req, output_dir)).start()
         
-        return {"message": "Rendering started in background. Please check the History page in a few minutes.", "output_dir": output_dir}
+        return {"message": "Rendering started in background. The video will appear in All Videos in a few minutes.", "output_dir": output_dir}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

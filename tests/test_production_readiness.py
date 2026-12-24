@@ -95,33 +95,74 @@ def test_tools_media_workspace_resolution():
         if os.path.exists(dummy_file):
             os.remove(dummy_file)
 
-def test_storyboard_master_render():
-    """Verifies AutonomousStudioOrchestrator.render_approved_storyboard produces an MP4 in workspace."""
+def _approved_storyboard_job():
     from server.core.queue import create_job, save_stage_checkpoint
-    from server.core.orchestrator import AutonomousStudioOrchestrator
-
-    job_id = create_job("Test Storyboard Render", job_type="plan")
-    mock_plan = {
+    job_id = create_job("plan_Test Storyboard Render", job_type="plan")
+    save_stage_checkpoint(job_id, "storyboard", {
         "title": "Quantum Horizons",
         "hook": "Quantum computing is here.",
-        "style": "Cinematic Documentary",
+        "style": "Minimalist Tech",
         "scenes": [
-            {
-                "scene_number": 1,
-                "duration_estimate_sec": 3.0,
-                "speaker": "Host",
-                "narration": "Welcome to the future of quantum computing.",
-                "visual_description": "Futuristic quantum processor core",
-                "camera_framing": "Wide",
-                "locked": True
-            }
-        ]
-    }
-    save_stage_checkpoint(job_id, "storyboard", mock_plan)
+            {"scene_number": 1, "duration_estimate_sec": 3.0, "speaker": "Host",
+             "narration": "Welcome to the future of quantum computing.",
+             "visual_description": "Futuristic quantum processor core", "camera_framing": "Wide", "locked": True},
+            {"scene_number": 2, "duration_estimate_sec": 4.0, "speaker": "Host",
+             "narration": "It solves problems that ordinary computers cannot.",
+             "visual_description": "Glowing qubits floating in a dark lab", "camera_framing": "Close-up"},
+        ]})
+    return job_id
 
-    orch = AutonomousStudioOrchestrator(job_id=job_id)
-    with patch("server.core.orchestrator.load_config", return_value={"GEMINI_API_KEY": "", "WAVESPEED_API_KEY": "", "PIXABAY_API_KEY": ""}):
-        out_mp4 = orch.render_approved_storyboard()
-    assert os.path.exists(out_mp4)
-    assert out_mp4.startswith("workspace/")
-    assert out_mp4.endswith("master_render.mp4")
+
+def test_storyboard_becomes_a_real_video(tmp_path):
+    """Approving a storyboard runs the studio's normal video maker: the narration is spoken, the visual
+    notes steer the pictures (and are never read aloud), and the job ends with the finished video."""
+    from server.core.queue import get_job, update_job, get_stage_checkpoint
+    from server.core.orchestrator import AutonomousStudioOrchestrator
+
+    job_id = _approved_storyboard_job()
+    video = tmp_path / "final_podcast_video.mp4"
+    seen = {}
+
+    def fake_video_maker(jid, req):
+        seen["job"], seen["req"] = jid, req
+        video.write_bytes(b"0" * 4096)
+        update_job(jid, status="completed", result=str(video), progress=1.0)
+
+    with patch("server.routers.generation.run_pipeline_task", fake_video_maker):
+        out_mp4 = AutonomousStudioOrchestrator(job_id=job_id).render_approved_storyboard()
+
+    req = seen["req"]
+    assert seen["job"] == job_id and out_mp4 == str(video)
+    assert "Welcome to the future of quantum computing." in req.custom_script
+    assert "Futuristic" not in req.custom_script and "Scene 1" not in req.custom_script
+    assert [sc["visual"] for sc in req.storyboard["scenes"]] == [
+        "Futuristic quantum processor core (Wide shot)", "Glowing qubits floating in a dark lab (Close-up shot)"]
+    assert req.bg_mode == "AI Illustrations (Free)" and req.auto_captions and req.aspect_ratio == "16:9"
+    assert "minimal flat vector" in req.illustration_style
+    job = get_job(job_id)
+    assert job["status"] == "completed" and job["result"] == str(video)
+    saved = get_stage_checkpoint(job_id, "storyboard")
+    assert saved["status"] == "completed" and saved["video_path"] == str(video)
+    assert json.load(open(tmp_path / "seo_metadata.json"))["title"] == "Quantum Horizons"
+
+
+def test_storyboard_render_failure_keeps_the_storyboard():
+    """When the video cannot be made the reason is reported and the storyboard is still there to try again."""
+    from server.core.queue import update_job, get_stage_checkpoint
+    from server.core.orchestrator import AutonomousStudioOrchestrator
+
+    job_id = _approved_storyboard_job()
+
+    def failing_video_maker(jid, req):
+        update_job(jid, status="failed", error="The free voice service returned no sound.")
+
+    with patch("server.routers.generation.run_pipeline_task", failing_video_maker):
+        with pytest.raises(RuntimeError, match="no sound"):
+            AutonomousStudioOrchestrator(job_id=job_id).render_approved_storyboard()
+    assert len(get_stage_checkpoint(job_id, "storyboard")["scenes"]) == 2
+
+
+def test_storyboard_without_narration_is_refused():
+    from server.core.orchestrator import AutonomousStudioOrchestrator
+    with pytest.raises(ValueError, match="no narration"):
+        AutonomousStudioOrchestrator.storyboard_to_board({"title": "Empty", "scenes": [{"scene_number": 1, "narration": " "}]})

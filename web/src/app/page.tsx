@@ -251,8 +251,8 @@ export default function Dashboard() {
             <h2 className="text-sm font-black text-white uppercase tracking-[0.15em] flex items-center gap-2">
               <Film className="h-4 w-4 text-[#66fcf1]" /> Recent Projects
             </h2>
-            <Link href="/history" className="text-xs text-[#66fcf1] hover:underline font-semibold flex items-center gap-1">
-              View all history <ArrowRight className="h-3 w-3" />
+            <Link href="/videos" className="text-xs text-[#66fcf1] hover:underline font-semibold flex items-center gap-1">
+              See all videos <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
 
@@ -280,10 +280,10 @@ export default function Dashboard() {
                   </button>
                 ) : (
                   <Link
-                    href="/history"
+                    href="/videos"
                     className="w-full py-2 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all border border-white/5"
                   >
-                    View in Project History
+                    Open in All Videos
                   </Link>
                 )}
               </div>

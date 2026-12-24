@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { FileText, Newspaper, LoaderCircle, Search, Rocket, Upload, Mic, ImageIcon, Link2 } from "lucide-react";
-import { apiFetch, API_BASE_URL } from "@/lib/api";
+import { apiFetch, API_BASE_URL, errorText } from "@/lib/api";
 
 export type VideoOptions = { formats: Record<string, string>; lengths: string[]; voices: string[] };
 export type AccountChoice = { id: string; name: string };
@@ -29,16 +29,7 @@ const START: Choices = {
 };
 
 /** Turns an API error into the plain sentence the server sent. */
-export function errorText(e: unknown): string {
-  const raw = e instanceof Error ? e.message : String(e);
-  const body = raw.replace(/^API error \d+ \([^)]*\): /, "");
-  try {
-    const j = JSON.parse(body);
-    if (typeof j.detail === "string") return j.detail;
-    if (Array.isArray(j.detail)) return j.detail.map((d: { msg?: string }) => d.msg || "").join("; ");
-  } catch { /* not JSON: show the text as it is */ }
-  return body || raw;
-}
+export { errorText };
 
 const postJson = (url: string, body: unknown) => apiFetch(`${API_BASE_URL}${url}`, {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),

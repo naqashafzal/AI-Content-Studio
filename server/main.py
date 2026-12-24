@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from server.routers import (
     generation, publish, tools, brand, studio,
     campaigns, clipper, director, videofx,
-    explainer, social, style, timeline, autopilot)
+    explainer, social, style, timeline, autopilot, library)
 from server.core.scheduler import start_scheduler
 from server.core.queue import stop_job
 from server.core.model_gateway import gateway
@@ -123,6 +123,7 @@ app.include_router(publish.router, prefix="/api/publish", tags=["Publish"])
 app.include_router(studio.router, prefix="/api/studio", tags=["Studio"])
 app.include_router(campaigns.router, prefix="/api/campaigns", tags=["Campaigns"])
 app.include_router(autopilot.router, prefix="/api/autopilot", tags=["YouTube Autopilot"])
+app.include_router(library.router, prefix="/api/library", tags=["All Videos"])
 app.include_router(social.router, prefix="/api/social", tags=["Social"])
 # Mount both /api/styles and /api/style so singular & plural frontend calls succeed
 app.include_router(style.router, prefix="/api/styles", tags=["Style Engine"])

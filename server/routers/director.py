@@ -1,11 +1,10 @@
 import os
-import json
 import traceback
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 
-from server.core.queue import create_job, submit_to_queue, update_job, manager, current_job_id
+from server.core.queue import create_job, submit_to_queue, update_job, get_job, manager, current_job_id
 from server.core.director_engine import run_director_pipeline
 from server.core.orchestrator import AutonomousStudioOrchestrator
 from server.core.agent_system import TrendDiscoveryAgent
@@ -72,14 +71,16 @@ def run_autonomous_orchestrator_task(job_id: str, req: AutonomousPlanRequest):
         manager.broadcast(job_id, {"type": "log", "data": f"Error: {str(e)}", "message": f"Error: {str(e)}", "progress": 1.0})
 
 def run_render_plan_task(job_id: str, scenes: Optional[List[Dict[str, Any]]] = None):
+    """The approved storyboard becomes a finished video (10-25 minutes with the free picture services)."""
     current_job_id.set(job_id)
     try:
-        update_job(job_id, status="running", step="Starting Master Video Render", progress=0.75)
+        update_job(job_id, status="running", step="Starting the video", progress=0.01)
         orchestrator = AutonomousStudioOrchestrator(job_id=job_id)
         orchestrator.render_approved_storyboard(scenes_override=scenes)
     except Exception as e:
         traceback.print_exc()
-        update_job(job_id, status="failed", error=str(e))
+        cancelled = (get_job(job_id) or {}).get("status") == "cancelled"
+        update_job(job_id, status="cancelled" if cancelled else "failed", error=str(e))
         manager.broadcast(job_id, {"type": "log", "data": f"Error: {str(e)}", "message": f"Error: {str(e)}", "progress": 1.0})
 
 class RegenerateSceneRequest(BaseModel):
@@ -99,31 +100,41 @@ def start_director(req: DirectorRequest):
 
 @router.post("/autonomous-plan")
 def start_autonomous_planning(req: AutonomousPlanRequest):
-    job_id = create_job(f"plan_{req.topic[:25]}", job_type="plan")
-    submit_to_queue(run_autonomous_orchestrator_task, job_id, req)
+    job_id = create_job(f"plan_{req.topic[:60]}", job_type="plan")
+    # Writing the storyboard is quick text work: it starts at once, beside videos that are being made.
+    # With auto_approve the same task also makes the video, so it takes a normal place in the queue.
+    submit_to_queue(run_autonomous_orchestrator_task, job_id, req, _light=not req.auto_approve)
     return {"job_id": job_id, "message": "Autonomous creative planning queued successfully."}
 
 @router.post("/render-plan")
 def render_approved_plan(req: RenderPlanRequest):
-    """Triggers master video rendering for an approved storyboard plan."""
+    """Makes the approved storyboard into a finished video."""
+    job = get_job(req.job_id)
+    if not job or job.get("job_type") != "plan":
+        raise HTTPException(status_code=404, detail="Storyboard not found. It may have been deleted.")
+    update_job(req.job_id, step="Waiting to start", progress=0.0)   # not the "ready, 100%" of the video before
     submit_to_queue(run_render_plan_task, req.job_id, req.scenes)
-    return {"job_id": req.job_id, "message": "Master video render started."}
+    return {"job_id": req.job_id, "message": "The video is being made."}
 
 @router.get("/plan/{job_id}")
 def get_storyboard_plan(job_id: str):
-    """Retrieves current storyboard plan and checkpoint stages for a job."""
-    from server.core.queue import get_stage_checkpoint, get_job
-    checkpoint = get_stage_checkpoint(job_id, "storyboard")
-    if not checkpoint:
-        job = get_job(job_id)
-        if job and job.get("result"):
-            try:
-                checkpoint = json.loads(job["result"])
-            except Exception:
-                pass
-    if not checkpoint:
+    """Everything the Director page needs to show a storyboard again after the page was closed:
+    the plan (None while it is still being written), where the job stands, and the finished video."""
+    job = get_job(job_id)
+    if not job or job.get("job_type") != "plan":
         raise HTTPException(status_code=404, detail="Storyboard not found for job")
-    return {"job_id": job_id, "plan": checkpoint}
+    plan = AutonomousStudioOrchestrator.load_storyboard(job_id)
+    result = job.get("result") or ""
+    video = result if result.endswith(".mp4") else ((plan or {}).get("video_path") or "")
+    if video and not os.path.exists(video):
+        video = ""
+    topic = job.get("topic") or ""
+    from server.core.library import pictures_note
+    return {"job_id": job_id, "plan": plan or None, "status": job.get("status"), "step": job.get("step"),
+            "progress": job.get("progress") or 0, "error": job.get("error") or "", "video_path": video,
+            "note": pictures_note(os.path.dirname(video), "director") if video else "",
+            "topic": (plan or {}).get("topic") or (topic[5:] if topic.startswith("plan_") else topic),
+            "logs": (job.get("logs") or [])[-40:]}
 
 @router.post("/regenerate-scene")
 def regenerate_scene_endpoint(req: RegenerateSceneRequest):

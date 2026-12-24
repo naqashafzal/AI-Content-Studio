@@ -6,7 +6,7 @@ import {
   LayoutDashboard, 
   Video, 
   Settings, 
-  History, 
+  LibraryBig,
   Wrench, 
   Share2, 
   Layers, 
@@ -31,6 +31,7 @@ export function Sidebar() {
       group: "Core Studio",
       items: [
         { name: "Dashboard", href: "/", icon: LayoutDashboard },
+        { name: "All Videos", href: "/videos", icon: LibraryBig },
         { name: "Quick Creator", href: "/studio", icon: Video, badge: "Hot" },
         { name: "VideoFX Flow", href: "/videofx", icon: MonitorPlay },
         { name: "Director Mode", href: "/director", icon: Film, badge: "AI" },
@@ -50,7 +51,6 @@ export function Sidebar() {
     {
       group: "Manage & Export",
       items: [
-        { name: "Project History", href: "/history", icon: History },
         { name: "Media Utilities", href: "/tools", icon: Wrench },
         { name: "Publish & SEO", href: "/publish", icon: Share2 },
         { name: "Settings & APIs", href: "/settings", icon: Settings },

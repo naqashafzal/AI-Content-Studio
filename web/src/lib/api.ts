@@ -19,3 +19,15 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   }
   return response;
 }
+
+/** The plain reason inside a failed apiFetch (the server's "detail" text), for showing to a person. */
+export function errorText(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  const body = raw.replace(/^API error \d+ \([^)]*\): /, "");
+  try {
+    const j = JSON.parse(body);
+    if (typeof j.detail === "string") return j.detail;
+    if (Array.isArray(j.detail)) return j.detail.map((d: { msg?: string }) => d.msg || "").join("; ");
+  } catch { /* not JSON: show the text as it is */ }
+  return body || raw;
+}

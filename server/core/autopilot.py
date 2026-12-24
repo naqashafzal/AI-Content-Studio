@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -190,11 +191,15 @@ def delete_channel(cid):
         _save(data)
 
 
-def list_episodes(channel_id=None, limit=100):
+def list_episodes(channel_id=None, limit=100, include_deleted=False):
+    """Newest first. Videos the user deleted in All Videos stay on record (they still count for today's
+    schedule and for the token average) but are not shown anywhere unless include_deleted is set."""
     with _store_lock:
         eps = _load()["episodes"]
     if channel_id:
         eps = [e for e in eps if e["channel_id"] == channel_id]
+    if not include_deleted:
+        eps = [e for e in eps if not e.get("deleted")]
     return list(reversed(eps))[:limit]
 
 
@@ -216,6 +221,19 @@ def update_episode(eid, log=None, **fields):
                 _save(data)
                 return e
     return None
+
+
+def forget_episode(eid):
+    """The video of this episode was deleted in All Videos: hide it everywhere and drop its saved source text."""
+    ep = update_episode(eid, deleted=True, video_path="", thumbnail_path="", short_path="", upload_state="")
+    if not ep or not re.fullmatch(r"[\w-]{6,40}", str(eid)):
+        return ep
+    try:
+        os.remove(SOURCES_DIR / f"{eid}.json")
+    except OSError:
+        pass
+    shutil.rmtree(SOURCES_DIR / f"{eid}_images", ignore_errors=True)
+    return ep
 
 
 def _new_episode(channel_id, job_id, trigger):
@@ -309,7 +327,8 @@ class BudgetKeeper:
 
     @staticmethod
     def average_episode_tokens():
-        done = [e["tokens_used"] for e in list_episodes(limit=200) if e.get("status") == "done" and e.get("tokens_used")]
+        done = [e["tokens_used"] for e in list_episodes(limit=200, include_deleted=True)
+                if e.get("status") == "done" and e.get("tokens_used")]
         return int(sum(done[:10]) / len(done[:10])) if done else DEFAULT_EPISODE_TOKENS
 
     @classmethod
@@ -895,8 +914,9 @@ def start_background(eid, action, what="video"):
         thread.start()
 
 
-def _watch_production(eid, job_id, stop):
-    """While the video is produced (10-25 minutes), show on the page what is happening right now."""
+def _watch_production(eid, job_id, stop, report=None):
+    """While the video is produced (10-25 minutes), show on the page what is happening right now.
+    report(stage): where to show it; by default it is written to the Autopilot episode."""
     import glob
     folder = None
     while not stop.wait(15):
@@ -931,7 +951,10 @@ def _watch_production(eid, job_id, stop):
             else:
                 stage = "Recording the voice"
             if not stop.is_set():
-                update_episode(eid, stage=stage)
+                if report:
+                    report(stage)
+                else:
+                    update_episode(eid, stage=stage)
         except Exception:
             logging.debug("[Autopilot] progress watcher skipped a round", exc_info=True)
 
@@ -939,7 +962,7 @@ def _watch_production(eid, job_id, stop):
 def run_episode(job_id, channel_id, topic_override=""):
     """Runs inside the studio job queue. One episode = one finished (and maybe uploaded) video."""
     from server.core.queue import update_job, get_job
-    ep = next((e for e in list_episodes(channel_id, 50) if e["job_id"] == job_id), None)
+    ep = next((e for e in list_episodes(channel_id, 50, include_deleted=True) if e["job_id"] == job_id), None)
     if not ep:
         ep = _new_episode(channel_id, job_id, "manual")
     eid = ep["id"]
@@ -1071,7 +1094,7 @@ def run_episode(job_id, channel_id, topic_override=""):
                 log(f"⚠️ Upload did not work ({str(e)[:200]}). The video is saved; press 'Upload now' to try again.")
                 upload = "off"
         else:
-            log("Upload is off for this video; it is saved in Project History. You can upload it later with one click.")
+            log("Upload is off for this video; it is saved in All Videos. You can upload it later with one click.")
 
         if made.get("remember_topic"):
             with _store_lock:
@@ -1099,7 +1122,8 @@ def run_episode(job_id, channel_id, topic_override=""):
 # --------------------------------------------------------------------------- scheduler
 def _episodes_today(channel_id):
     start = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
-    return [e for e in list_episodes(channel_id, 100) if e["created_at"] >= start and e["status"] != "failed"]
+    return [e for e in list_episodes(channel_id, 100, include_deleted=True)
+            if e["created_at"] >= start and e["status"] != "failed"]
 
 
 def queue_episode(channel_id, trigger="schedule", topic=""):

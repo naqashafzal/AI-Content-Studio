@@ -10,7 +10,6 @@ import os
 import re
 import json
 import logging
-import subprocess
 from typing import Dict, Any, Optional, List
 
 from server.core.agent_system import (
@@ -144,180 +143,172 @@ class AutonomousStudioOrchestrator:
         self._log("Autonomous Orchestrator completed planning stage successfully.")
         return output_data
 
+    # How each directing style looks and moves once the storyboard becomes a video.
+    RENDER_LOOKS = {
+        "Cinematic Documentary": {
+            "look": "cinematic documentary illustration, dramatic lighting, rich detail, deep contrast, wide establishing shots",
+            "palette": "#0b1d3a, #11607a, #ffd23f", "seconds": 6, "music": "Calm Ambient (built-in).mp3"},
+        "MrBeast Fast Paced": {
+            "look": "bold high-energy flat 2D illustration, bright saturated colours, dynamic angles, big clear subjects",
+            "palette": "#7f1d1d, #c2410c, #fde047", "seconds": 4, "music": "Upbeat Pulse (built-in).mp3"},
+        "Hormozi Explainer": {
+            "look": "clean bold business infographic illustration, strong shapes, high contrast, simple backgrounds",
+            "palette": "#111827, #1f2937, #facc15", "seconds": 5, "music": "Upbeat Pulse (built-in).mp3"},
+        "Minimalist Tech": {
+            "look": "minimal flat vector tech illustration, clean lines, lots of empty space, cool blue and white palette",
+            "palette": "#0f172a, #1e3a8a, #38bdf8", "seconds": 6, "music": "Calm Ambient (built-in).mp3"},
+        "Dark Storytelling": {
+            "look": "dark moody cinematic illustration, deep shadows, muted colours, mysterious atmosphere",
+            "palette": "#0a0a0f, #3b0764, #f59e0b", "seconds": 6, "music": "Calm Ambient (built-in).mp3"},
+    }
+
+    @staticmethod
+    def load_storyboard(job_id: str) -> Optional[Dict[str, Any]]:
+        """The whole storyboard of a job, or None while it is still being written.
+
+        The planner's answer (topic, style, QA score, research summary) is the job's result until a video
+        replaces it; the scenes as last saved are the "storyboard" checkpoint. Both are joined here, so
+        the chosen style and the score are not lost after scene edits or after the video was made."""
+        job = get_job(job_id) or {}
+        plan: Dict[str, Any] = {}
+        result = job.get("result") or ""
+        if result.lstrip().startswith("{"):
+            try:
+                loaded = json.loads(result)
+                if isinstance(loaded, dict):
+                    plan.update(loaded)
+            except ValueError:
+                pass
+        saved = get_stage_checkpoint(job_id, "storyboard")
+        if isinstance(saved, dict):
+            plan.update(saved)
+        if not plan.get("scenes"):
+            return None
+        if not plan.get("duration"):
+            plan["duration"] = plan.get("target_duration_sec") or int(round(sum(
+                float(sc.get("duration_estimate_sec") or 0) for sc in plan["scenes"] if isinstance(sc, dict))))
+        if plan.get("qa_score") is None:
+            qa = get_stage_checkpoint(job_id, "qa_review") or {}
+            if "score" in qa:
+                plan["qa_score"], plan["qa_passed"] = qa["score"], qa.get("passed")
+        if not plan.get("research_summary") or not plan.get("topic"):
+            research = get_stage_checkpoint(job_id, "research") or {}
+            plan["research_summary"] = plan.get("research_summary") or research.get("summary") or ""
+            plan["topic"] = plan.get("topic") or research.get("topic") or ""
+        return plan
+
+    @staticmethod
+    def save_storyboard(job_id: str, storyboard_data: Dict[str, Any]):
+        """Keep the storyboard. The job's result is only refreshed while it still holds the storyboard
+        (once a video was made, the result is that video and must stay)."""
+        save_stage_checkpoint(job_id, "storyboard", storyboard_data)
+        result = ((get_job(job_id) or {}).get("result") or "").strip()
+        if not result or result.startswith("{"):
+            update_job(job_id, result=json.dumps(storyboard_data))
+
+    @staticmethod
+    def storyboard_to_board(storyboard_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Director storyboard -> the studio's script board: the narration is what is spoken, the visual
+        notes of every scene steer its pictures and are never read aloud."""
+        from server.core import storyboard as sb_mod
+        look = AutonomousStudioOrchestrator.RENDER_LOOKS.get(
+            storyboard_data.get("style") or "", AutonomousStudioOrchestrator.RENDER_LOOKS["Cinematic Documentary"])
+        scenes = []
+        for idx, scene in enumerate(storyboard_data.get("scenes") or []):
+            narration = str(scene.get("narration") or "").strip()
+            if not narration:
+                continue
+            visual = str(scene.get("visual_description") or "").strip()
+            framing = str(scene.get("camera_framing") or "").strip()
+            if framing and framing.lower() not in visual.lower():
+                visual = f"{visual} ({framing} shot)" if visual else f"{framing} shot"
+            scenes.append({"title": f"Scene {scene.get('scene_number', idx + 1)}", "visual": visual, "narration": narration,
+                           "search": str(scene.get("broll_query") or "").strip()[:120]})
+        if not scenes:
+            raise ValueError("This storyboard has no narration to speak. Write the spoken text of at least one scene.")
+        board = sb_mod.normalise({"title": storyboard_data.get("title") or storyboard_data.get("topic") or "Video",
+                                  "style": look["look"], "scenes": scenes})
+        # Picture frame + animated headline card: a scene the picture AI cannot draw today gets a real photo or
+        # an animated graphic, so the video never ends up as a plain coloured background.
+        board["layout"] = "cards"
+        return board
+
     def render_approved_storyboard(self, scenes_override: Optional[List[Dict[str, Any]]] = None) -> str:
         """
-        Synthesizes narration, visual frames/B-roll, and renders the approved Storyboard plan
-        into a master MP4 video file inside workspace/plan_<job_id>/master_render.mp4.
+        Makes the approved storyboard into a finished video with the studio's normal video maker:
+        a voice reads the narration, the pictures follow each scene's visual note, with captions and music.
+        The video is saved like every other studio video (workspace/<Title>/final_podcast_video.mp4).
         """
         if not self.job_id:
             raise ValueError("job_id is required to render storyboard.")
 
-        storyboard_data = get_stage_checkpoint(self.job_id, "storyboard")
-        if not storyboard_data:
-            job = get_job(self.job_id)
-            if job and job.get("result"):
-                try:
-                    storyboard_data = json.loads(job["result"])
-                except Exception:
-                    pass
+        storyboard_data = self.load_storyboard(self.job_id)
         if not storyboard_data:
             raise ValueError(f"Storyboard checkpoint not found for job {self.job_id}")
 
         if scenes_override:
             storyboard_data["scenes"] = scenes_override
-            save_stage_checkpoint(self.job_id, "storyboard", storyboard_data)
-
-        scenes = storyboard_data.get("scenes", [])
-        if not scenes:
+        if not storyboard_data.get("scenes"):
             raise ValueError("Storyboard has no scenes to render.")
+        storyboard_data["status"] = "rendering"
+        storyboard_data.pop("video_path", None)
+        save_stage_checkpoint(self.job_id, "storyboard", storyboard_data)  # the whole plan, incl. the chosen style
 
-        title = storyboard_data.get("title", "Autonomous Studio Production")
-        safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', self.job_id[:12])
-        output_dir = os.path.join("workspace", f"plan_{safe_id}")
-        os.makedirs(output_dir, exist_ok=True)
+        from server.core import storyboard as sb_mod
+        from server.routers.generation import GenerationRequest, run_pipeline_task
 
-        # Save storyboard & SEO metadata for History and Publish Hub
-        with open(os.path.join(output_dir, "storyboard.json"), "w", encoding="utf-8") as f:
-            json.dump(storyboard_data, f, indent=2)
-        with open(os.path.join(output_dir, "seo_metadata.json"), "w", encoding="utf-8") as f:
-            json.dump({
-                "title": title,
-                "description": storyboard_data.get("research_summary") or storyboard_data.get("hook", ""),
-                "tags": ["ai studio", "autonomous director", storyboard_data.get("style", "documentary")]
-            }, f, indent=2)
-
+        title = str(storyboard_data.get("title") or storyboard_data.get("topic") or "Director Mode video").strip()
+        board = self.storyboard_to_board(storyboard_data)
+        script = sb_mod.spoken_script(board, labels=False)
+        look = self.RENDER_LOOKS.get(storyboard_data.get("style") or "", self.RENDER_LOOKS["Cinematic Documentary"])
         config = load_config()
-        from PIL import Image, ImageDraw, ImageFont
-        from api_clients import PixabayClient, GoogleClient, WaveSpeedClient
+        summary = str(storyboard_data.get("research_summary") or storyboard_data.get("hook") or "").strip()
 
-        pixabay_key = config.get("PIXABAY_API_KEY", "")
-        ws_key = config.get("WAVESPEED_API_KEY") or config.get("WAVESPEED_AI_KEY") or ""
-        gemini_key = config.get("GEMINI_API_KEY", "")
+        self._update_progress("Starting the video", 0.01)  # the video has its own 0-100%
+        self._log(f"Storyboard approved: making \"{title}\" ({len(board['scenes'])} scenes, "
+                  f"about {board.get('estimated_seconds', 0)} seconds).")
+        request = GenerationRequest(
+            topic=title[:80], description=f"{title}. {summary}"[:1500], custom_script=script,
+            start_point="Deep Research", content_style="Documentary", style="Illustrated",
+            voice=config.get("VOICE_NAME") or config.get("SPEAKER1") or "Puck", aspect_ratio="16:9",
+            bg_mode="AI Illustrations (Free)", bg_music=True, music_track=look["music"], music_volume=-20,
+            auto_captions=True, generate_seo=False, generate_thumbnail=False, generate_timestamps=False,
+            audio_engine="Edge TTS (Free)", illustration_style=look["look"], seconds_per_picture=look["seconds"],
+            script_length="Micro (< 1 minute)", info_cards=True, palette=look["palette"], kids_safe=False,
+            storyboard=board, compact_captions=True)
+        # While the pictures are made (the long part) say what is happening, as the Autopilot does.
+        import threading
+        from server.core.autopilot import _watch_production
+        watching = threading.Event()
+        threading.Thread(target=_watch_production, daemon=True, name=f"director-watch-{self.job_id[:8]}",
+                         args=("", self.job_id, watching, lambda stage: update_job(self.job_id, step=stage))).start()
+        try:
+            run_pipeline_task(self.job_id, request)
+        finally:
+            watching.set()
 
-        segment_files = []
-        total_scenes = len(scenes)
+        job = get_job(self.job_id) or {}
+        video = job.get("result") or ""
+        if job.get("status") == "cancelled":
+            raise RuntimeError("Cancelled before the video was finished.")
+        if job.get("status") != "completed" or not video.endswith(".mp4") or not os.path.exists(video):
+            raise RuntimeError(job.get("error") or "The video was not produced.")
 
-        for idx, scene in enumerate(scenes):
-            scene_num = scene.get("scene_number", idx + 1)
-            dur = max(3.0, float(scene.get("duration_estimate_sec", 6.0)))
-            narration = str(scene.get("narration", f"Scene {scene_num}")).strip()
-            visual_desc = str(scene.get("visual_description", title)).strip()
-            prog = 0.75 + (0.20 * (idx / max(1, total_scenes)))
-            self._update_progress(f"Rendering Scene {scene_num}/{total_scenes}", round(prog, 2))
-            self._log(f"Synthesizing media for Scene {scene_num}/{total_scenes}: {narration[:50]}...")
+        normalized_out = video.replace("\\", "/")
+        output_dir = os.path.dirname(normalized_out)
+        try:  # title and description for All Videos and the Publish page
+            with open(os.path.join(output_dir, "seo_metadata.json"), "w", encoding="utf-8") as f:
+                json.dump({"title": title, "description": summary,
+                           "tags": ["ai studio", "director mode", storyboard_data.get("style", "documentary")]},
+                          f, indent=2, ensure_ascii=False)
+        except OSError:
+            pass
 
-            # 1. Generate or synthesize audio for scene
-            audio_path = os.path.join(output_dir, f"scene_{scene_num}.wav")
-            audio_ok = False
-            if gemini_key or not ws_key or config.get("AUDIO_ENGINE") == "Edge TTS (Free)":
-                try:
-                    g_client = GoogleClient(config)
-                    g_client.generate_tts(narration, audio_path, {"SPEAKER1": config.get("SPEAKER1", "Kore"), "CONTENT_STYLE": "Narration"})
-                    audio_ok = os.path.exists(audio_path) and os.path.getsize(audio_path) > 0
-                except Exception as e:
-                    logging.warning(f"Gemini TTS fallback for scene {scene_num}: {e}")
-            if not audio_ok and ws_key:
-                try:
-                    ws_client = WaveSpeedClient(ws_key)
-                    ws_client.generate_speech(narration, "Brian", audio_path)
-                    audio_ok = os.path.exists(audio_path) and os.path.getsize(audio_path) > 0
-                except Exception as e:
-                    logging.warning(f"WaveSpeed TTS fallback for scene {scene_num}: {e}")
-
-            if not audio_ok:
-                # Generate clean ambient audio track matching scene duration
-                subprocess.run([
-                    "ffmpeg", "-y", "-f", "lavfi",
-                    "-i", f"sine=frequency=220:duration={dur}",
-                    "-af", "volume=0.03",
-                    "-c:a", "pcm_s16le", audio_path
-                ], check=True, capture_output=True)
-
-            # 2. Generate visual frame / B-roll for scene
-            seg_video_path = os.path.join(output_dir, f"scene_{scene_num}_seg.mp4")
-            broll_path = os.path.join(output_dir, f"scene_{scene_num}_raw.mp4")
-            has_broll = False
-
-            if pixabay_key:
-                try:
-                    px = PixabayClient(pixabay_key)
-                    query = " ".join(visual_desc.split()[:4]) or title
-                    has_broll = px.download_video(query, broll_path, is_vertical=False)
-                except Exception:
-                    has_broll = False
-
-            if has_broll and os.path.exists(broll_path):
-                subprocess.run([
-                    "ffmpeg", "-y",
-                    "-stream_loop", "-1", "-i", broll_path,
-                    "-i", audio_path,
-                    "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=24",
-                    "-map", "0:v:0", "-map", "1:a:0",
-                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-shortest", "-t", str(dur),
-                    seg_video_path
-                ], check=True, capture_output=True)
-            else:
-                # Create styled storyboard visual card using Pillow
-                img_path = os.path.join(output_dir, f"scene_{scene_num}.png")
-                img = Image.new("RGB", (1280, 720), color=(15, 18, 32))
-                draw = ImageDraw.Draw(img)
-                # Accent header bar
-                draw.rectangle([(0, 0), (1280, 8)], fill=(16, 185, 129))
-                draw.text((60, 50), f"SCENE {scene_num}  |  {title.upper()[:45]}", fill=(16, 185, 129))
-                draw.text((60, 110), f"Visual: {visual_desc[:85]}", fill=(148, 163, 184))
-                # Wrap narration text
-                words = narration.split()
-                lines = []
-                cur = []
-                for w in words:
-                    cur.append(w)
-                    if len(" ".join(cur)) > 56:
-                        lines.append(" ".join(cur))
-                        cur = []
-                if cur:
-                    lines.append(" ".join(cur))
-                y_pos = 260
-                for line in lines[:6]:
-                    draw.text((60, y_pos), line, fill=(248, 250, 252))
-                    y_pos += 42
-                img.save(img_path)
-
-                subprocess.run([
-                    "ffmpeg", "-y",
-                    "-loop", "1", "-i", img_path,
-                    "-i", audio_path,
-                    "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
-                    "-pix_fmt", "yuv420p", "-vf", "scale=1280:720,fps=24",
-                    "-c:a", "aac", "-shortest", "-t", str(dur),
-                    seg_video_path
-                ], check=True, capture_output=True)
-
-            segment_files.append(seg_video_path)
-
-        # 3. Concatenate all scene segments into master_render.mp4
-        self._update_progress("Assembling Final Master Video", 0.95)
-        self._log("Concatenating rendered scenes into master MP4...")
-        concat_list_path = os.path.join(output_dir, "concat_list.txt")
-        with open(concat_list_path, "w", encoding="utf-8") as f:
-            for seg in segment_files:
-                abs_seg = os.path.abspath(seg).replace("\\", "/")
-                f.write(f"file '{abs_seg}'\n")
-
-        master_out = os.path.join(output_dir, "master_render.mp4")
-        subprocess.run([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0",
-            "-i", concat_list_path,
-            "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac",
-            master_out
-        ], check=True, capture_output=True)
-
-        normalized_out = master_out.replace("\\", "/")
         storyboard_data["status"] = "completed"
         storyboard_data["video_path"] = normalized_out
         save_stage_checkpoint(self.job_id, "storyboard", storyboard_data)
-        update_job(self.job_id, status="completed", progress=1.0, step="Master Video Ready", result=normalized_out)
-        self._log(f"Master video rendered successfully: {normalized_out}")
+        update_job(self.job_id, status="completed", progress=1.0, step="Video ready", result=normalized_out)
+        self._log(f"Video ready: {normalized_out}")
         manager.broadcast(self.job_id, {
             "type": "render_complete",
             "video_path": normalized_out,
@@ -330,16 +321,8 @@ class AutonomousStudioOrchestrator:
         """Regenerates a single scene in the storyboard and persists the updated plan."""
         from server.core.agent_system import ScriptScene, CreativeDirectorAgent
 
-        storyboard_data = get_stage_checkpoint(job_id, "storyboard")
+        storyboard_data = cls.load_storyboard(job_id)
         if not storyboard_data:
-            job = get_job(job_id)
-            if job and job.get("result"):
-                try:
-                    res = json.loads(job["result"])
-                    storyboard_data = res
-                except Exception:
-                    pass
-        if not storyboard_data or "scenes" not in storyboard_data:
             raise ValueError(f"No storyboard plan found for job {job_id}")
 
         director = CreativeDirectorAgent()
@@ -353,27 +336,15 @@ class AutonomousStudioOrchestrator:
         scenes[target_scene_idx] = updated_scene
 
         storyboard_data["scenes"] = [s.model_dump() for s in scenes]
-        save_stage_checkpoint(job_id, "storyboard", storyboard_data)
-        update_job(job_id, result=json.dumps(storyboard_data))
+        cls.save_storyboard(job_id, storyboard_data)
         manager.broadcast(job_id, {"type": "storyboard_updated", "data": storyboard_data})
         return storyboard_data
 
     @classmethod
     def update_storyboard_scenes(cls, job_id: str, updated_scenes: list) -> Dict[str, Any]:
         """Updates storyboard scene modifications (locks, edits) and persists them."""
-        storyboard_data = get_stage_checkpoint(job_id, "storyboard")
-        if not storyboard_data:
-            job = get_job(job_id)
-            if job and job.get("result"):
-                try:
-                    storyboard_data = json.loads(job["result"])
-                except Exception:
-                    pass
-        if not storyboard_data:
-            storyboard_data = {"scenes": []}
-
+        storyboard_data = cls.load_storyboard(job_id) or {"scenes": []}
         storyboard_data["scenes"] = updated_scenes
-        save_stage_checkpoint(job_id, "storyboard", storyboard_data)
-        update_job(job_id, result=json.dumps(storyboard_data))
+        cls.save_storyboard(job_id, storyboard_data)
         manager.broadcast(job_id, {"type": "storyboard_updated", "data": storyboard_data})
         return storyboard_data

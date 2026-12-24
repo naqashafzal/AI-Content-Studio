@@ -66,6 +66,42 @@ class GenerationRequest(BaseModel):
     storyboard: Optional[dict] = None        # Script Director result: scenes, spoken lines, characters
     compact_captions: Optional[bool] = False # smaller subtitles for full-screen story pictures
 
+# What the video maker is doing, in words a person can read, and how much of the whole job each step is
+# (making the pictures and the final video take most of the time).
+STEP_WORDS = {
+    "Deep Research": ("Researching the topic", 4),
+    "Fact Check Research": ("Checking the facts", 2),
+    "Revise Research": ("Improving the research", 2),
+    "Podcast Script": ("Writing the script", 5),
+    "Generate Thumbnail": ("Making the thumbnail", 1),
+    "Analyze Tone": ("Reading the script", 1),
+    "Audio (TTS)": ("Recording the voice", 5),
+    "Generate Timed Images": ("Timing the words for the captions", 5),
+    "Video Generation": ("Making the pictures and the animation", 50),
+    "Add Background Music": ("Adding the music", 3),
+    "Create Final Video": ("Joining everything and adding the captions", 17),
+    "Generate SEO Metadata": ("Writing the title and description", 2),
+    "Generate Timestamps": ("Writing the chapter times", 2),
+    "Generate Snippets": ("Finishing", 1),
+}
+
+
+def describe_progress(step_index, status_label, val):
+    """(readable step, share of the whole job done) for a pipeline status update.
+    The pipeline itself reports a step number, a status icon and how far that one step is."""
+    steps = pipeline.PIPELINE_STEPS
+    if not isinstance(step_index, int) or not 0 <= step_index < len(steps):
+        return str(status_label or ""), None
+    words, _ = STEP_WORDS.get(steps[step_index], (steps[step_index], 1))
+    weights = [STEP_WORDS.get(name, (name, 1))[1] for name in steps]
+    try:
+        part = max(0.0, min(1.0, float(val)))
+    except (TypeError, ValueError):
+        part = 0.0
+    done = (sum(weights[:step_index]) + weights[step_index] * part) / sum(weights)
+    return words, round(min(0.98, done), 3)   # 100% is only said when the video file exists
+
+
 def run_pipeline_task(job_id: str, req: GenerationRequest):
     current_job_id.set(job_id)
     update_job(job_id, status="running")
@@ -118,7 +154,8 @@ def run_pipeline_task(job_id: str, req: GenerationRequest):
     stop_event = job["stop_event"]
     
     def update_progress(step_index, status_label, val):
-        update_job(job_id, step=status_label, progress=val)
+        step, overall = describe_progress(step_index, status_label, val)
+        update_job(job_id, step=step, progress=overall)
         
     try:
         p = pipeline.Pipeline(config, stop_event, update_progress)

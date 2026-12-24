@@ -619,7 +619,7 @@ export default function AutopilotPage() {
                           <button onClick={() => act("replan", () => post(`/api/autopilot/channels/${c.id}/replan`))} className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs font-bold flex items-center gap-1.5">
                             {busy === "replan" ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Re-plan channel
                           </button>
-                          <button onClick={() => { if (confirm("Delete this channel? Videos already made stay in Project History.")) void act("del", () => post(`/api/autopilot/channels/${c.id}`, undefined, "DELETE")); }} className="px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-1.5">
+                          <button onClick={() => { if (confirm("Delete this channel? Videos already made stay in All Videos.")) void act("del", () => post(`/api/autopilot/channels/${c.id}`, undefined, "DELETE")); }} className="px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-1.5">
                             <Trash2 className="h-3.5 w-3.5" /> Delete
                           </button>
                         </div>

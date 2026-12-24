@@ -984,7 +984,7 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
                   <li>3. Pick the look, voice and music</li>
                   <li>4. Press <span className="font-bold text-white">Create video</span></li>
                 </ol>
-                <p className="text-xs text-zinc-500">A 1-minute video usually takes 2–4 minutes. Finished videos are also saved in <Link href="/history" className="underline">Project History</Link>.</p>
+                <p className="text-xs text-zinc-500">A 1-minute video usually takes 2–4 minutes. Finished videos are also saved in <Link href="/videos" className="underline">All Videos</Link>.</p>
               </div>
             )}
 
@@ -994,7 +994,7 @@ function CreatorStudioForm({ initialConfig }: { initialConfig: StudioConfig }) {
                   <Loader2 className="h-7 w-7 text-white animate-spin" />
                   <div>
                     <h3 className="text-white font-bold text-base">{currentStep}</h3>
-                    <p className="text-xs text-zinc-400">Working on it. You can leave this page; the video will appear in Project History.</p>
+                    <p className="text-xs text-zinc-400">Working on it. You can leave this page; the video will appear in All Videos.</p>
                   </div>
                 </div>
                 <div className="space-y-2">

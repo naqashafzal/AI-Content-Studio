@@ -23,6 +23,9 @@ current_job_id = contextvars.ContextVar("current_job_id", default=None)
 # We limit to 2 concurrent generation tasks to prevent resource exhaustion
 # ---------------------------------------------------------------------------
 worker_pool = ThreadPoolExecutor(max_workers=2)
+# Light work (writing a storyboard: a few text-AI calls, no rendering) has its own two places, so it
+# starts at once instead of waiting 15-30 minutes behind videos that are being made.
+light_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="light")
 _submission_lock = threading.RLock()
 
 def _encode_argument(value):
@@ -81,7 +84,7 @@ def _run_persisted_task(task_id):
         task.status = status
         db.commit()
 
-def _submit_to_queue(func, *args, **kwargs):
+def _submit_to_queue(func, *args, _light=False, **kwargs):
     """Commit executable work before acknowledging it to the caller."""
     from server.core.database import QueueTask
     from fastapi import HTTPException
@@ -99,11 +102,12 @@ def _submit_to_queue(func, *args, **kwargs):
         db.add(QueueTask(id=task_id, job_id=job_id, function=func.__module__ + ":" + func.__name__, arguments=arguments, status="queued"))
         db.commit()
     update_job(job_id, status="queued")
-    return worker_pool.submit(_run_persisted_task, task_id)
+    return (light_pool if _light else worker_pool).submit(_run_persisted_task, task_id)
 
-def submit_to_queue(func, *args, **kwargs):
+def submit_to_queue(func, *args, _light=False, **kwargs):
+    """_light=True: quick text-only work that may run beside the two video places."""
     with _submission_lock:
-        return _submit_to_queue(func, *args, **kwargs)
+        return _submit_to_queue(func, *args, _light=_light, **kwargs)
 
 def recover_pending_tasks():
     """Resume queued work; interrupted work needs explicit retry to avoid duplicate paid calls."""
@@ -516,9 +520,12 @@ def list_jobs(limit: int = 50) -> List[Dict[str, Any]]:
 
 
 def start_workers():
-    global worker_pool
+    global worker_pool, light_pool
     if worker_pool._shutdown:
         worker_pool = ThreadPoolExecutor(max_workers=2)
+    if light_pool._shutdown:
+        light_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="light")
 
 def shutdown_workers():
+    light_pool.shutdown(wait=True)
     worker_pool.shutdown(wait=True)

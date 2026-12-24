@@ -13,6 +13,7 @@ Every mode produces one silent background.mp4 that matches the video shape and t
 """
 import base64
 import ipaddress
+import hashlib
 import json
 import logging
 import os
@@ -1073,8 +1074,9 @@ def plan_shots(board, timeline, duration, seconds_per_picture=6.0, max_shots=40)
         spp *= 1.3
 
 
-def _shot_prompts(google_client, board, shots, topic, cards_on, brief):
-    """One picture idea per shot, written by the text AI from the storyboard."""
+def _shot_prompts(google_client, board, shots, topic, cards_on, brief, photos=False):
+    """One picture idea per shot, written by the text AI from the storyboard.
+    photos: also ask for the words that find a real photo of the shot (narrated scenes without drawn characters)."""
     from server.core import storyboard as sb_mod
     scenes = board.get("scenes") or []
     sheet = sb_mod.character_sheet(board)
@@ -1083,9 +1085,17 @@ def _shot_prompts(google_client, board, shots, topic, cards_on, brief):
         sc = scenes[sh["scene"]] if sh["scene"] < len(scenes) else {}
         listing.append(f"{i + 1}. Scene \"{sc.get('title') or sh['scene'] + 1}\". Director's notes: {(sc.get('visual') or '-')[:420]} "
                        f"| {sh['speaker']} says: \"{sh['text'][:260]}\"")
-    card_rule = ('Also give "emoji" (one fitting emoji), "headline" (2-6 words, the key idea) and "stat" (a short number '
-                 'said in that shot, or ""), in the language of the narration.' if cards_on else
+    card_rule = ('Also give "emoji" (one fitting emoji), "headline" (a catchy title for the shot: 2-5 words of natural '
+                 'language in Title Case, like "A Monster Star Awakens", not a clipped note like "Radius 2150 times Sun") '
+                 'and "stat" (a short number said in that shot, or ""), in the language of the narration.' if cards_on else
                  'Set "emoji", "headline" and "stat" to "".')
+    photo_rule = ('Also give "search": 1 to 3 plain English words that find a REAL photo for this shot in a photo '
+                  'library: the one real thing the shot shows, for example "server room", "industrial robot", '
+                  '"stock exchange", "circuit board", "city skyline". No adjectives like "glowing" or "futuristic", '
+                  'no imagined scenes, never a person ("person", "man", "scientist"): name the object or place '
+                  'instead. And "search2": a broader or other real thing that also fits (for example "data center" '
+                  'for "server room"). Shots of the same scene get DIFFERENT search phrases. ' if photos else '')
+    keys = '"picture", "characters", "emoji", "headline", "stat"' + (', "search", "search2"' if photos else '')
     prompt = (
         f"You are the storyboard artist of the video \"{board.get('title') or topic}\".\n"
         f"{('Characters (they must look exactly like this in every picture): ' + sheet) if sheet else ''}\n"
@@ -1096,9 +1106,9 @@ def _shot_prompts(google_client, board, shots, topic, cards_on, brief):
         f"medium view, two characters together) but never ask for extreme close-ups, blur or depth of field: "
         f"everything stays in sharp focus. When a line names a colour, number, animal or object, make that thing "
         f"large and obvious in the picture. Never ask for written words, letters, numbers, labels or logos. "
-        f"Add \"characters\": the names of the characters visible in the picture. {card_rule}\n"
-        f"Return a JSON array of exactly {len(shots)} objects with keys \"picture\", \"characters\", \"emoji\", "
-        f"\"headline\", \"stat\".\n\nBackground: {brief}\n\nShots:\n" + "\n".join(listing))
+        f"Add \"characters\": the names of the characters visible in the picture. {card_rule} {photo_rule}\n"
+        f"Return a JSON array of exactly {len(shots)} objects with keys {keys}."
+        f"\n\nBackground: {brief}\n\nShots:\n" + "\n".join(listing))
     planned = _ask_scene_list(google_client, prompt, len(shots))
     for i, (sh, pl) in enumerate(zip(shots, planned)):
         sc = scenes[sh["scene"]] if sh["scene"] < len(scenes) else {}
@@ -1440,19 +1450,33 @@ def build_illustrations(google_client, config, topic, texts, total_duration, wid
     if board and board.get("scenes"):
         shots = plan_shots(board, load_timeline(output_dir) if output_dir else [], total_duration,
                            config.get("SECONDS_PER_PICTURE") or 6)
+    narrated = False   # a storyboard without drawn characters: real photos and animated graphics may stand in
     if shots:
+        narrated = not story
         own_cards = any(sc.get("onscreen") or sc.get("points") or sc.get("stat") for sc in board["scenes"])
-        cards_on = cards_on and own_cards            # a directed story is shown full screen
-        scenes = _shot_prompts(google_client, board, shots, topic, False, brief)
-        seen_scene = set()
+        # a directed story is shown full screen; a narrated board may ask for the explainer layout (picture frame
+        # + headline card), where a scene without a fitting picture becomes an animated graphic
+        cards_on = cards_on and (own_cards or (narrated and board.get("layout") == "cards"))
+        scenes = _shot_prompts(google_client, board, shots, topic, narrated, brief, photos=narrated)
+        seen_scene, seen_search = set(), {}
         for sh, sc in zip(shots, scenes):
             src = board["scenes"][sh["scene"]]
             sc["kind"] = "picture"
-            sc["emoji"] = str(src.get("emoji") or "")[:4]
-            sc["headline"] = str(src.get("onscreen") or "")[:60]
+            sc["emoji"] = str(src.get("emoji") or (sc.get("emoji") if narrated else "") or "")[:4]
+            sc["headline"] = str(src.get("onscreen") or (sc.get("headline") if narrated else "") or "")[:60]
             sc["stat"] = str(src.get("stat") or "")[:24]
             sc["points"] = src.get("points") or []
-            sc["search"] = _search_words(src.get("title") or sc["picture"])
+            title = str(src.get("title") or "")
+            if re.fullmatch(r"(?:scene|part|shot|chapter)?\s*#?\d+", title.strip(), re.I):
+                title = ""                               # "Scene 1" says nothing about what is shown
+            planned = [re.sub(r"[^\w\s-]", " ", str(sc.get(k) or "")).strip()[:60] if narrated else "" for k in ("search", "search2")]
+            own = _search_words(src.get("search")) if src.get("search") else ""
+            sc["search"] = planned[0] or own or _search_words(title or sc["picture"]) or _search_words(topic)
+            backups = [b for b in (planned[1], own, _search_words(sc["picture"], 2)) if b and b.lower() != sc["search"].lower()]
+            sc["search2"] = backups[0] if backups else ""
+            if narrated and seen_search.get(sc["search"].lower(), sh["scene"]) != sh["scene"] and sc["search2"]:
+                sc["search"], sc["search2"] = sc["search2"], sc["search"]   # another scene already looks for this
+            seen_search.setdefault(sc["search"].lower(), sh["scene"])
             if src.get("image") and sh["scene"] not in seen_scene:
                 sc["ready_image"] = src["image"]     # e.g. a picture that came with the blog post
             seen_scene.add(sh["scene"])
@@ -1490,6 +1514,21 @@ def build_illustrations(google_client, config, topic, texts, total_duration, wid
 
     def pic_path(i):
         return os.path.join(workdir, f"illustration_{i + 1}.png")
+
+    def made_for(i):
+        """What the picture of shot i shows: the spoken words and the director's note of its scene. A picture
+        of an earlier run is kept only when these are unchanged (the storyboard may have been edited since)."""
+        note = ""
+        if board and shots[i].get("scene") is not None and shots[i]["scene"] < len(board.get("scenes") or []):
+            note = str(board["scenes"][shots[i]["scene"]].get("visual") or "")
+        return hashlib.sha1(f"{shots[i]['text']}|{note}".encode("utf-8")).hexdigest()[:12]
+
+    earlier = []        # the scene list of the run before this one, when there was one
+    try:
+        with open(os.path.join(workdir, "scenes.json"), "r", encoding="utf-8") as f:
+            earlier = [e for e in json.load(f) if isinstance(e, dict)]
+    except (OSError, ValueError):
+        pass
 
     def prompt_for(i, simple=False):
         sc = scenes[i]
@@ -1567,8 +1606,11 @@ def build_illustrations(google_client, config, topic, texts, total_duration, wid
         if sc.get("kind", "picture") != "picture":
             return None
         if os.path.exists(out) and os.path.getsize(out) > 1000:  # a retry reuses pictures already accepted
-            engines.setdefault(i, "kept")
-            return out
+            was = earlier[i] if i < len(earlier) else {}
+            if was.get("made_for") in (None, made_for(i)):
+                engines.setdefault(i, was.get("engine") or "kept")
+                return out
+            os.remove(out)                                       # this scene was changed since: a new picture
         ready = sc.get("ready_image")
         if ready and os.path.exists(ready):
             try:
@@ -1657,6 +1699,10 @@ def build_illustrations(google_client, config, topic, texts, total_duration, wid
     if "pollinations" in engines.values():
         log("ℹ️ Some pictures came from the basic free picture engine (softer, one every 45 s). "
             "A free Hugging Face token in Autopilot > Picture quality gives sharp drawn pictures.")
+    if wanted and not done and narrated and not cards_on:
+        cards_on = True     # the explainer layout can show every scene as an animated graphic with its headline
+        log("ℹ️ No fitting picture was found (the picture services are busy or have nothing for these scenes). "
+            "The scenes are shown as animated graphics.")
     if wanted and not done and (story or not cards_on):
         raise VisualsError("No picture engine answered.")
 
@@ -1700,7 +1746,7 @@ def build_illustrations(google_client, config, topic, texts, total_duration, wid
     with open(os.path.join(workdir, "scenes.json"), "w", encoding="utf-8") as f:
         json.dump([{k: v for k, v in sc.items() if k != "ready_image"} |
                    {"start": round(shots[i]["start"], 2), "end": round(shots[i]["end"], 2), "says": shots[i]["text"],
-                    "speaker": shots[i].get("speaker", ""), "engine": engines.get(i, ""),
+                    "speaker": shots[i].get("speaker", ""), "engine": engines.get(i, ""), "made_for": made_for(i),
                     "file": os.path.basename(results[i]) if results[i] else "",
                     "on_topic": (True if sc.get("shared") else
                                  picture_ok(checks[i + 1]) if (i + 1) in checks and results[i] else None)}

@@ -616,3 +616,112 @@ def test_a_scene_about_people_in_general_never_gets_a_photo_of_a_real_person(tmp
     plan, _ = _run_plain(tmp_path, monkeypatch, {}, scenes)
     assert sorted(asked) == ["human skeleton", "quantum foam"]             # no search for "tall person" / "human"
     assert plan[0]["kind"] == "icon" and not plan[0]["file"]
+
+
+# --------------------------------------------------------------------------- narrated storyboards (Director Mode)
+def _narrated_board(layout=""):
+    from server.core import storyboard
+    board = storyboard.normalise({"title": "Will AI take over?", "style": "cinematic documentary illustration", "scenes": [
+        {"title": "Scene 1", "visual": "Macro shot of a glowing server rack pulsing with blue light",
+         "search": "glowing server room fiber optic neon", "narration": "The real takeover is already happening in silence."},
+        {"title": "Scene 2", "visual": "A dim trading floor under streams of digital code",
+         "search": "stock trading floor code", "narration": "Algorithms are quietly reshaping the global markets."}]})
+    if layout:
+        board["layout"] = layout
+    return board
+
+
+class _ShotPlanner:
+    """The text AI: one picture idea, headline, emoji and photo search words per shot."""
+    def __init__(self, answer=True):
+        self.answer, self.prompts = answer, []
+
+    def _generate_text(self, prompt, as_json=False):
+        self.prompts.append(prompt)
+        if not self.answer:
+            raise RuntimeError("busy")
+        count = int(__import__("re").search(r"exactly (\d+) objects", prompt).group(1))
+        ideas = [("a server rack in a data hall", "server room", "data center", "🖥️", "Quiet Machines"),
+                 ("a stock exchange hall with screens", "stock exchange", "trading floor", "📈", "Markets Rewired")]
+        return json.dumps([{"picture": ideas[i % 2][0], "search": ideas[i % 2][1], "search2": ideas[i % 2][2],
+                            "emoji": ideas[i % 2][3], "headline": ideas[i % 2][4], "stat": "", "characters": []}
+                           for i in range(count)])
+
+
+def _run_board(tmp_path, monkeypatch, board, planner, photo_for=("server",), config=None):
+    """The sharp picture AI is out of quota (as on most days); the photo library has only what photo_for names."""
+    searched = []
+    monkeypatch.setattr(motion, "render", lambda sc, out, *a, **k: open(out, "wb").close())
+    monkeypatch.setattr(free_ai, "freellmapi_configured", lambda config: True)
+    monkeypatch.setattr(free_ai, "picture_engine_status", lambda config: {"active": "pollinations"})
+    monkeypatch.setattr(free_ai, "draw_picture", mock.Mock(side_effect=AssertionError("the basic engine is not used")))
+
+    def find_photo(config, queries, want, topic, out_path, used=None, kids=False, **kw):
+        searched.append(queries[0])
+        if not any(word in queries[0] for word in photo_for):
+            return None
+        _picture(out_path, (20, 30, 90))
+        return {"source": "commons", "title": queries[0], "page": "https://commons.wikimedia.org/x", "reason": "fits"}
+
+    monkeypatch.setattr(photo_sources, "find_photo", find_photo)
+    logs = []
+    summary = visuals.build_illustrations(planner, dict(config or {}, STORYBOARD=board), board["title"], [], 12.0, 1920, 1080,
+                                          "16:9", str(tmp_path / "visuals"), str(tmp_path / "background.mp4"), logs.append,
+                                          output_dir=str(tmp_path))
+    return json.loads((tmp_path / "visuals" / "scenes.json").read_text(encoding="utf-8")), searched, logs, summary
+
+
+def test_a_storyboard_scene_without_a_picture_gets_a_real_photo_or_a_graphic(tmp_path, monkeypatch):
+    planner = _ShotPlanner()
+    plan, searched, logs, summary = _run_board(tmp_path, monkeypatch, _narrated_board("cards"), planner)
+    assert "search" in planner.prompts[0] and "headline" in planner.prompts[0]
+    assert "server room" in searched and not any(q.lower().startswith("scene") for q in searched)
+    by_scene = {s["search"]: s for s in plan}
+    assert by_scene["server room"]["engine"] == "commons" and by_scene["server room"]["kind"] == "picture"
+    assert by_scene["stock exchange"]["kind"] == "icon" and by_scene["stock exchange"]["fallback"]
+    assert by_scene["stock exchange"]["headline"] == "Markets Rewired" and by_scene["stock exchange"]["emoji"]
+    assert "real photo(s)" in summary and "animated graphic(s)" in summary
+
+
+def test_a_storyboard_video_is_never_left_with_a_plain_background(tmp_path, monkeypatch):
+    # nothing can be drawn and no photo fits: every scene is an animated graphic with its headline (no VisualsError,
+    # which would end as the plain colour background), also when the storyboard asked for full-screen pictures
+    plan, _, logs, summary = _run_board(tmp_path, monkeypatch, _narrated_board(), _ShotPlanner(), photo_for=())
+    assert plan and all(s["kind"] == "icon" and s["headline"] for s in plan)
+    assert any("animated graphics" in str(m) for m in logs) and "animated graphic(s)" in summary
+
+
+def test_the_directors_own_search_words_are_used_when_the_text_ai_is_busy(tmp_path, monkeypatch):
+    plan, searched, _, _ = _run_board(tmp_path, monkeypatch, _narrated_board("cards"), _ShotPlanner(answer=False),
+                                      photo_for=("server", "stock"))
+    assert searched and all(q.split()[0] in ("server", "stock") for q in searched)   # not "Scene 1"
+    assert all(s["engine"] == "commons" for s in plan if s["kind"] == "picture") and any(s["file"] for s in plan)
+
+
+def test_a_story_with_drawn_characters_still_needs_the_picture_ai(tmp_path, monkeypatch):
+    from server.core import storyboard
+    board = storyboard.normalise({"title": "Toto", "characters": [{"name": "Toto", "look": "a small blue robot"}],
+                                  "scenes": [{"title": "Scene 1", "visual": "Toto waves", "lines": [
+                                      {"speaker": "Toto", "text": "Hello, I am Toto and I like the rain."}]}]})
+    monkeypatch.setattr(motion, "render", lambda sc, out, *a, **k: open(out, "wb").close())
+    monkeypatch.setattr(free_ai, "picture_engine_status", lambda config: {"active": "pollinations"})
+    monkeypatch.setattr(free_ai, "draw_picture", mock.Mock(side_effect=RuntimeError("No picture engine answered.")))
+    monkeypatch.setattr(visuals.time, "sleep", lambda s: None)
+    with pytest.raises(visuals.VisualsError):
+        visuals.build_illustrations(_ShotPlanner(), {"STORYBOARD": board}, "Toto", [], 6.0, 1920, 1080, "16:9",
+                                    str(tmp_path / "visuals"), str(tmp_path / "background.mp4"), lambda m: None,
+                                    output_dir=str(tmp_path))
+
+
+def test_a_changed_scene_gets_a_new_picture_and_the_others_keep_theirs(tmp_path, monkeypatch):
+    board = _narrated_board("cards")
+    _, first, _, _ = _run_board(tmp_path, monkeypatch, board, _ShotPlanner(), photo_for=("server", "stock"))
+    assert len(first) >= 2
+    # nothing changed: "Make Video Again" finds no picture twice
+    _, again, _, _ = _run_board(tmp_path, monkeypatch, board, _ShotPlanner(), photo_for=("server", "stock"))
+    assert again == []
+    # the second scene was rewritten on the storyboard: only its pictures are looked for again
+    board["scenes"][1]["visual"] = "A crowded stock exchange hall seen from above"
+    plan, changed, _, _ = _run_board(tmp_path, monkeypatch, board, _ShotPlanner(), photo_for=("server", "stock"))
+    assert changed and all("stock" in q for q in changed)
+    assert all(s["file"] and s["engine"] == "commons" for s in plan)

@@ -1,10 +1,11 @@
 "use client";
 
-import { apiFetch } from "@/lib/api";
+import { apiFetch, errorText } from "@/lib/api";
 
-import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { API_BASE_URL, WS_BASE_URL, getMediaUrl } from "@/lib/api";
-import { Film, Upload, Loader2, Play, Download, Wand2, Settings2, FileAudio, Lock, Unlock, RefreshCw, CheckCircle2, Sparkles, Clock, Sliders, Flame, Save } from "lucide-react";
+import { Film, Upload, Loader2, Play, Download, Wand2, Settings2, FileAudio, Lock, Unlock, RefreshCw, CheckCircle2, Sparkles, Clock, Sliders, Flame, Save, Plus, ArrowRight, TriangleAlert, LibraryBig, Hourglass } from "lucide-react";
 
 interface Scene {
   scene_number: number;
@@ -30,6 +31,46 @@ interface StoryboardPlan {
   qa_passed?: boolean;
 }
 
+// What the server knows about one storyboard job. The page shows exactly this, so nothing depends on
+// the browser tab staying open.
+interface PlanState {
+  job_id: string;
+  plan: StoryboardPlan | null;
+  status: string;
+  step: string | null;
+  progress: number;
+  error: string;
+  video_path: string;
+  note?: string;
+  topic: string;
+}
+
+interface SavedBoard {
+  id: string;
+  job_id: string;
+  title: string;
+  status: string;
+  status_label: string;
+  time: number;
+}
+
+const JOB_KEY = "director:job";
+
+// The open storyboard is kept in the address (?job=...) and in the browser, so leaving the page,
+// reloading it or coming back tomorrow shows the same storyboard again.
+function rememberJob(id: string | null) {
+  try {
+    if (id) window.localStorage.setItem(JOB_KEY, id);
+    else window.localStorage.removeItem(JOB_KEY);
+  } catch { /* storage switched off: the address still carries it */ }
+  window.history.replaceState(null, "", id ? `${window.location.pathname}?job=${id}` : window.location.pathname);
+}
+
+async function fetchPlanState(id: string): Promise<PlanState> {
+  const res = await apiFetch(`${API_BASE_URL}/api/director/plan/${id}`);
+  return res.json();
+}
+
 export default function DirectorModePage() {
   const [activeTab, setActiveTab] = useState<"storyboard" | "raw">("storyboard");
   
@@ -39,6 +80,7 @@ export default function DirectorModePage() {
   const [selectedStyle, setSelectedStyle] = useState("Cinematic Documentary");
   const [planningStatus, setPlanningStatus] = useState<"idle" | "planning" | "ready" | "failed" | "rendering" | "rendered">("idle");
   const [renderedPlanVideo, setRenderedPlanVideo] = useState<string | null>(null);
+  const [planNote, setPlanNote] = useState("");
   const [planJobId, setPlanJobId] = useState<string | null>(null);
   const [storyboard, setStoryboard] = useState<StoryboardPlan | null>(null);
   const [planProgress, setPlanProgress] = useState(0);
@@ -49,6 +91,10 @@ export default function DirectorModePage() {
   const [activeInstructionModalScene, setActiveInstructionModalScene] = useState<number | null>(null);
   const [savingScenes, setSavingScenes] = useState(false);
   const [trends, setTrends] = useState<{title: string, opportunity_score: number}[]>([]);
+  const [planError, setPlanError] = useState("");
+  const [planWaiting, setPlanWaiting] = useState(false);
+  const [savedBoards, setSavedBoards] = useState<SavedBoard[]>([]);
+  const hasBoardRef = useRef(false);
 
   // Raw Footage Mode State
   const [url, setUrl] = useState("");
@@ -77,49 +123,101 @@ export default function DirectorModePage() {
       .catch(() => {});
   }, []);
 
-  // Storyboard WebSocket
+  // Show what the server says about this storyboard job.
+  const applyPlanState = useCallback((st: PlanState, fresh: boolean) => {
+    // The scenes are taken from the server when the page opens a job and when a new plan arrives,
+    // never while you are editing them.
+    if (st.plan && st.plan.scenes && (fresh || !hasBoardRef.current)) {
+      hasBoardRef.current = true;
+      setStoryboard(st.plan);
+    }
+    if (fresh && st.topic) setTopic(st.topic);
+    if (fresh && st.plan) {  // the form shows the choices this storyboard was made with
+      if ([30, 45, 60].includes(st.plan.duration)) setTargetDuration(st.plan.duration);
+      if (st.plan.style) setSelectedStyle(st.plan.style);
+    }
+    const busy = ["queued", "running", "processing"].includes(st.status);
+    const pct = st.progress <= 1 ? st.progress * 100 : st.progress;
+    setPlanWaiting(st.status === "queued");
+    if (busy) {
+      setPlanningStatus(st.plan ? "rendering" : "planning");
+      setPlanProgress(Math.max(st.plan ? 1 : 5, pct));
+      if (st.step && /[A-Za-z]{3}/.test(st.step)) setPlanLogMsg(st.step);
+      setPlanError("");
+      return;
+    }
+    setRenderedPlanVideo(st.video_path || null);
+    setPlanNote(st.video_path ? st.note || "" : "");
+    if (st.status === "completed" && st.video_path) {
+      setPlanningStatus("rendered");
+      setPlanProgress(100);
+      setPlanError("");
+    } else if (st.status === "awaiting_approval" || st.status === "completed") {
+      setPlanningStatus(st.plan ? "ready" : "failed");
+      setPlanError(st.plan ? "" : "The storyboard was not written. Please try again.");
+    } else {
+      // failed, interrupted or cancelled: the storyboard (if there is one) stays, with the reason on top
+      setPlanningStatus(st.plan ? "ready" : "failed");
+      setPlanError(st.status === "cancelled" ? "This was cancelled before it finished." : (st.error || "It stopped before it finished."));
+    }
+  }, []);
+
+  // Coming back to the page: open the storyboard that was open before (from the address or this browser).
+  useEffect(() => {
+    let id: string | null = null;
+    try {
+      id = new URLSearchParams(window.location.search).get("job") || window.localStorage.getItem(JOB_KEY);
+    } catch { /* no storage */ }
+    if (!id) return;
+    let active = true;
+    const jobId = id;
+    fetchPlanState(jobId)
+      .then(st => {
+        if (!active) return;
+        setPlanJobId(jobId);
+        rememberJob(jobId);
+        applyPlanState(st, true);
+      })
+      .catch(() => { if (active) rememberJob(null); });  // deleted meanwhile: start clean
+    return () => { active = false; };
+  }, [applyPlanState]);
+
+  // While the storyboard is written or the video is made, ask the server every few seconds.
+  // (A live connection can drop when nothing is sent for a while; asking again never misses the result.)
+  useEffect(() => {
+    if (!planJobId || (planningStatus !== "planning" && planningStatus !== "rendering")) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      fetchPlanState(planJobId).then(st => { if (active) applyPlanState(st, false); }).catch(() => {});
+    }, 4000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [planJobId, planningStatus, applyPlanState]);
+
+  // Live connection: the detailed log lines, and an early nudge when something finished.
   useEffect(() => {
     if (!planJobId) return;
 
     const ws = new WebSocket(`${WS_BASE_URL}/api/generate/ws/${planJobId}`);
     planWsRef.current = ws;
+    let active = true;
+    const sync = () => fetchPlanState(planJobId).then(st => { if (active) applyPlanState(st, false); }).catch(() => {});
 
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
         if (data.type === "log") {
           const msgText = data.message || data.data || "";
-          setPlanLogMsg(msgText);
-          if (typeof data.progress === "number" && !Number.isNaN(data.progress)) {
-            setPlanProgress(data.progress <= 1.0 ? data.progress * 100 : data.progress);
-          }
           if (msgText) {
-            setPlanLogs(prev => [...prev, { message: msgText, time: new Date().toLocaleTimeString() }]);
-          }
-        } else if (data.type === "plan_ready" || (data.type === "full_state" && data.data?.result)) {
-          const rawRes = data.data?.result || data.data || data.result;
-          const res = typeof rawRes === "string" && rawRes.trim().startsWith("{") ? JSON.parse(rawRes) : rawRes;
-          if (res && res.scenes) {
-            setStoryboard(res);
-            setPlanningStatus("ready");
-            setPlanProgress(100);
+            setPlanLogs(prev => [...prev.slice(-199), { message: msgText, time: new Date().toLocaleTimeString() }]);
           }
         } else if (data.type === "storyboard_updated") {
+          hasBoardRef.current = true;
           setStoryboard(data.data);
-        } else if (data.type === "render_complete") {
-          setRenderedPlanVideo(data.video_path);
-          setPlanningStatus("rendered");
-          setPlanProgress(100);
+        } else if (data.type === "plan_ready" || data.type === "render_complete") {
+          sync();
         } else if (data.type === "update") {
           const st = data.data || data;
-          if (typeof st.progress === "number") {
-            setPlanProgress(st.progress <= 1.0 ? st.progress * 100 : st.progress);
-          }
-          if (st.step) setPlanLogMsg(st.step);
-          if (st.status === "completed" && typeof st.result === "string" && st.result.endsWith(".mp4")) {
-            setRenderedPlanVideo(st.result);
-            setPlanningStatus("rendered");
-          }
+          if (st.status && st.status !== "running" && st.status !== "processing") sync();
         }
       } catch (e) {
         console.error("WS Parse error", e);
@@ -127,9 +225,21 @@ export default function DirectorModePage() {
     };
 
     return () => {
+      active = false;
       ws.close();
     };
-  }, [planJobId]);
+  }, [planJobId, applyPlanState]);
+
+  // The storyboards you made before, shown while none is open.
+  useEffect(() => {
+    if (planningStatus !== "idle") return;
+    let active = true;
+    apiFetch(`${API_BASE_URL}/api/library?source=director`)
+      .then(res => res.json())
+      .then(data => { if (active) setSavedBoards((data.items || []).filter((i: SavedBoard) => i.job_id)); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [planningStatus]);
 
   // Raw footage WebSocket
   useEffect(() => {
@@ -172,10 +282,14 @@ export default function DirectorModePage() {
       return;
     }
 
+    hasBoardRef.current = false;
     setPlanningStatus("planning");
     setStoryboard(null);
+    setRenderedPlanVideo(null);
+    setPlanError("");
+    setPlanWaiting(false);
     setPlanProgress(5);
-    setPlanLogMsg("Starting Autonomous Creative Pipeline...");
+    setPlanLogMsg("Starting...");
     setPlanLogs([{ message: `Analyzing topic: '${topic}'`, time: new Date().toLocaleTimeString() }]);
 
     try {
@@ -190,15 +304,62 @@ export default function DirectorModePage() {
         })
       });
       const data = await res.json();
-      if (!res.ok) {
-        alert("Failed to queue autonomous plan: " + data.detail);
-        setPlanningStatus("idle");
-      } else {
-        setPlanJobId(data.job_id);
-      }
-    } catch {
-      alert("API request failed.");
+      setPlanJobId(data.job_id);
+      rememberJob(data.job_id);
+    } catch (e) {
       setPlanningStatus("idle");
+      setPlanError("The storyboard could not be started: " + errorText(e));
+    }
+  };
+
+  // Open one of the saved storyboards.
+  const openBoard = async (id: string) => {
+    hasBoardRef.current = false;
+    setStoryboard(null);
+    setRenderedPlanVideo(null);
+    setPlanLogs([]);
+    setPlanError("");
+    try {
+      const st = await fetchPlanState(id);
+      setPlanJobId(id);
+      rememberJob(id);
+      applyPlanState(st, true);
+    } catch (e) {
+      setPlanError("This storyboard could not be opened: " + errorText(e));
+    }
+  };
+
+  // Close the open storyboard (it stays saved) and start with an empty form.
+  const startNewBoard = () => {
+    hasBoardRef.current = false;
+    setPlanJobId(null);
+    rememberJob(null);
+    setStoryboard(null);
+    setRenderedPlanVideo(null);
+    setPlanLogs([]);
+    setPlanError("");
+    setPlanProgress(0);
+    setTopic("");
+    setPlanningStatus("idle");
+  };
+
+  // Approved: the storyboard becomes a finished video.
+  const handleMakeVideo = async () => {
+    if (!planJobId || !storyboard) return;
+    setPlanError("");
+    try {
+      await apiFetch(`${API_BASE_URL}/api/director/render-plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: planJobId, scenes: storyboard.scenes })
+      });
+      setRenderedPlanVideo(null);
+      setPlanProgress(1);
+      setPlanLogMsg("Starting the video");
+      setPlanWaiting(true);
+      setPlanningStatus("rendering");
+    } catch (e) {
+      setPlanError("The video could not be started: " + errorText(e));
     }
   };
 
@@ -231,10 +392,10 @@ export default function DirectorModePage() {
         })
       });
       if (res.ok) {
-        alert("Storyboard changes saved successfully!");
+        alert("Storyboard changes saved.");
       }
-    } catch {
-      alert("Failed to save changes.");
+    } catch (e) {
+      alert("The changes were not saved: " + errorText(e));
     } finally {
       setSavingScenes(false);
     }
@@ -261,8 +422,8 @@ export default function DirectorModePage() {
       } else {
         alert("Scene regeneration failed: " + (data.detail || "Unknown error"));
       }
-    } catch {
-      alert("Failed to regenerate scene.");
+    } catch (e) {
+      alert("The scene was not rewritten: " + errorText(e));
     } finally {
       setRegeneratingSceneNum(null);
     }
@@ -363,7 +524,7 @@ export default function DirectorModePage() {
                   onChange={e => setTopic(e.target.value)}
                   placeholder="e.g. The Quantum Computing Breakthrough No One Is Talking About..."
                   className="modern-input text-base"
-                  disabled={planningStatus === "planning"}
+                  disabled={planningStatus === "planning" || planningStatus === "rendering"}
                 />
 
                 {/* Viral Trend Quick Picks */}
@@ -421,9 +582,9 @@ export default function DirectorModePage() {
               </div>
 
               <div className="lg:col-span-2">
-                {planningStatus === "planning" ? (
+                {planningStatus === "planning" || planningStatus === "rendering" ? (
                   <button type="button" disabled className="w-full py-3.5 bg-white/10 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-not-allowed">
-                    <Loader2 className="h-5 w-5 animate-spin" /> Orchestrating...
+                    <Loader2 className="h-5 w-5 animate-spin" /> {planningStatus === "planning" ? "Writing..." : "Making video..."}
                   </button>
                 ) : (
                   <button type="submit" className="w-full py-3.5 bg-[#66fcf1] hover:bg-[#45f3e5] text-black font-bold rounded-xl transition-all shadow-[0_0_20px_rgba(102,252,241,0.25)] flex items-center justify-center gap-2">
@@ -435,27 +596,77 @@ export default function DirectorModePage() {
             </form>
           </div>
 
-          {/* Planning Progress Display */}
+          {/* Something went wrong, in plain words */}
+          {planError && (
+            <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100 flex items-start gap-2">
+              <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>{planError}{storyboard ? " Your storyboard is still here: you can press the button again." : ""}</span>
+            </div>
+          )}
+
+          {/* Progress: writing the storyboard, or making the video */}
           {(planningStatus === "planning" || planningStatus === "rendering") && (
-            <div className="glass-card p-6 border border-[#66fcf1]/30 animate-pulse">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <Loader2 className="h-5 w-5 text-[#66fcf1] animate-spin" />
-                  <span className="text-sm font-bold text-white uppercase tracking-wider">AI Director Thinking: {planLogMsg}</span>
+            <div className="glass-card p-6 border border-[#66fcf1]/30">
+              <div className="flex items-center justify-between mb-4 gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  {planWaiting ? <Hourglass className="h-5 w-5 text-[#66fcf1] shrink-0" /> : <Loader2 className="h-5 w-5 text-[#66fcf1] animate-spin shrink-0" />}
+                  <span className="text-sm font-bold text-white truncate">
+                    {planWaiting
+                      ? "Waiting in line: other videos are being made first. It starts by itself."
+                      : `${planningStatus === "planning" ? "Writing your storyboard" : "Making your video"}: ${planLogMsg}`}
+                  </span>
                 </div>
                 <span className="text-lg font-black text-[#66fcf1]">{Math.round(planProgress)}%</span>
               </div>
               <div className="w-full h-2 bg-black/60 rounded-full overflow-hidden">
                 <div className="h-full bg-gradient-to-r from-[#66fcf1] to-[#45f3e5] transition-all duration-300" style={{ width: `${planProgress}%` }} />
               </div>
-              <div className="mt-4 bg-black/40 rounded-xl p-3 max-h-32 overflow-y-auto space-y-1 font-mono text-xs text-zinc-400 border border-white/5">
-                {planLogs.map((l, i) => (
-                  <div key={i} className="flex gap-2">
-                    <span className="text-zinc-600">[{l.time}]</span>
-                    <span>{l.message}</span>
-                  </div>
-                ))}
+              <p className="text-xs text-zinc-400 mt-3">
+                {planningStatus === "planning"
+                  ? "This takes about 2 minutes. You can leave this page: the storyboard is saved and waits for you here and in "
+                  : "This takes about 10 to 25 minutes. You can leave this page: the finished video will be in "}
+                <Link href="/videos" className="text-[#66fcf1] font-bold hover:underline">All Videos</Link>.
+              </p>
+              {planLogs.length > 0 && (
+                <div className="mt-4 bg-black/40 rounded-xl p-3 max-h-32 overflow-y-auto space-y-1 font-mono text-xs text-zinc-400 border border-white/5">
+                  {planLogs.map((l, i) => (
+                    <div key={i} className="flex gap-2">
+                      <span className="text-zinc-600">[{l.time}]</span>
+                      <span>{l.message}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Storyboards made before: nothing gets lost when the page is closed */}
+          {planningStatus === "idle" && savedBoards.length > 0 && (
+            <div className="glass-card p-6 border border-white/10 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-xs font-bold text-white uppercase tracking-widest flex items-center gap-2">
+                  <Film className="h-4 w-4 text-[#66fcf1]" /> Your storyboards
+                </h2>
+                <Link href="/videos" className="text-xs text-[#66fcf1] hover:underline font-semibold flex items-center gap-1">
+                  <LibraryBig className="h-3.5 w-3.5" /> All Videos
+                </Link>
               </div>
+              {savedBoards.slice(0, 8).map(b => (
+                <div key={b.id} className="flex items-center justify-between gap-3 bg-black/40 border border-white/5 rounded-xl px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white truncate">{b.title}</p>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      <span className={b.status === "needs_you" ? "text-amber-300 font-bold" : b.status === "failed" ? "text-rose-300 font-bold" : b.status === "ready" ? "text-emerald-300 font-bold" : "text-sky-300 font-bold"}>
+                        {b.status === "needs_you" ? "Waiting for your approval" : b.status === "ready" ? "Video ready" : b.status_label}
+                      </span>
+                      {" · "}{new Date(b.time * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                    </p>
+                  </div>
+                  <button onClick={() => openBoard(b.job_id)} className="shrink-0 px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold border border-white/10 flex items-center gap-2">
+                    Open <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
 
@@ -470,73 +681,80 @@ export default function DirectorModePage() {
                     <span className="px-2.5 py-1 bg-[#66fcf1]/10 text-[#66fcf1] border border-[#66fcf1]/30 rounded-md text-xs font-black uppercase">
                       {storyboard.style}
                     </span>
-                    <span className="px-2.5 py-1 bg-green-500/10 text-green-400 border border-green-500/30 rounded-md text-xs font-black flex items-center gap-1">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> QA Score: {storyboard.qa_score ?? 92}/100
-                    </span>
+                    {typeof storyboard.qa_score === "number" && (
+                      <span className="px-2.5 py-1 bg-green-500/10 text-green-400 border border-green-500/30 rounded-md text-xs font-black flex items-center gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> QA Score: {storyboard.qa_score}/100
+                      </span>
+                    )}
                     <span className="text-xs text-zinc-400">Target: {storyboard.duration}s</span>
                   </div>
                   <h2 className="text-2xl font-black text-white mt-2">{storyboard.title}</h2>
                   <p className="text-sm text-zinc-400 mt-1 italic">Hook: &quot;{storyboard.hook}&quot;</p>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    onClick={startNewBoard}
+                    disabled={planningStatus === "rendering"}
+                    className="px-4 py-2.5 bg-white/5 hover:bg-white/10 text-zinc-200 rounded-xl text-xs font-bold flex items-center gap-2 border border-white/10 transition-all disabled:opacity-50"
+                    title="This storyboard stays saved under Your storyboards"
+                  >
+                    <Plus className="h-4 w-4" /> New Storyboard
+                  </button>
                   <button 
                     onClick={handleSaveSceneEdits}
-                    disabled={savingScenes}
-                    className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold flex items-center gap-2 border border-white/10 transition-all"
+                    disabled={savingScenes || planningStatus === "rendering"}
+                    className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold flex items-center gap-2 border border-white/10 transition-all disabled:opacity-50"
                   >
                     <Save className="h-4 w-4" /> Save Scene Edits
                   </button>
                   <button 
-                    onClick={async () => {
-                      if (!planJobId || !storyboard) return;
-                      setPlanningStatus("rendering");
-                      setPlanProgress(75);
-                      setPlanLogMsg("Synthesizing scene audio & visuals...");
-                      try {
-                        const res = await apiFetch(`${API_BASE_URL}/api/director/render-plan`, {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ job_id: planJobId, scenes: storyboard.scenes })
-                        });
-                        if (!res.ok) {
-                          const err = await res.json();
-                          alert("Render failed to start: " + (err.detail || "Unknown error"));
-                          setPlanningStatus("ready");
-                        }
-                      } catch {
-                        alert("Failed to connect to server for rendering.");
-                        setPlanningStatus("ready");
-                      }
-                    }}
+                    onClick={handleMakeVideo}
                     disabled={planningStatus === "rendering"}
                     className="px-6 py-2.5 bg-[#66fcf1] hover:bg-[#45f3e5] text-black font-black rounded-xl text-xs flex items-center gap-2 shadow-[0_0_15px_rgba(102,252,241,0.3)] transition-all disabled:opacity-50"
                   >
                     {planningStatus === "rendering" ? (
-                      <><Loader2 className="h-4 w-4 animate-spin" /> Rendering Master Video...</>
+                      <><Loader2 className="h-4 w-4 animate-spin" /> Making the video...</>
+                    ) : renderedPlanVideo ? (
+                      <><Play className="h-4 w-4" /> Make Video Again</>
                     ) : (
-                      <><Play className="h-4 w-4" /> Approve & Render Master Video</>
+                      <><Play className="h-4 w-4" /> Approve & Make Video</>
                     )}
                   </button>
                 </div>
               </div>
+
+              {planningStatus === "ready" && !renderedPlanVideo && (
+                <p className="text-xs text-zinc-400 -mt-2">
+                  This is the plan, not the video yet. Change any scene you like, then press <b className="text-white">Approve &amp; Make Video</b>:
+                  a voice reads the script and the pictures follow each scene. It takes about 10 to 25 minutes.
+                </p>
+              )}
 
               {/* Rendered Master Video Preview */}
               {renderedPlanVideo && (
                 <div className="glass-card p-6 border border-[#66fcf1]/40 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-black text-[#66fcf1] uppercase tracking-wider flex items-center gap-2">
-                      <CheckCircle2 className="h-5 w-5" /> Master Storyboard Video Rendered
+                      <CheckCircle2 className="h-5 w-5" /> Your video is ready
                     </h3>
-                    <a
-                      href={getMediaUrl(renderedPlanVideo)}
-                      download
-                      className="px-4 py-2 bg-[#66fcf1] text-black font-bold rounded-xl text-xs flex items-center gap-2"
-                    >
-                      <Download className="h-4 w-4" /> Download MP4
-                    </a>
+                    <div className="flex items-center gap-2">
+                      <Link href="/videos" className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs flex items-center gap-2 border border-white/10">
+                        <LibraryBig className="h-4 w-4" /> See it in All Videos
+                      </Link>
+                      <a
+                        href={getMediaUrl(renderedPlanVideo)}
+                        download
+                        className="px-4 py-2 bg-[#66fcf1] text-black font-bold rounded-xl text-xs flex items-center gap-2"
+                      >
+                        <Download className="h-4 w-4" /> Download MP4
+                      </a>
+                    </div>
                   </div>
-                  <video src={getMediaUrl(renderedPlanVideo)} controls autoPlay className="w-full max-h-[440px] rounded-xl bg-black border border-white/10" />
+                  {planNote && (
+                    <p className="text-sm text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3">{planNote}</p>
+                  )}
+                  <video key={renderedPlanVideo} src={getMediaUrl(renderedPlanVideo)} controls className="w-full max-h-[440px] rounded-xl bg-black border border-white/10" />
                 </div>
               )}
 
@@ -796,6 +1014,7 @@ export default function DirectorModePage() {
                   <div className="text-zinc-500 flex-col gap-4 flex items-center">
                     <Film className="h-12 w-12 opacity-20" />
                     <p>Awaiting raw footage...</p>
+                    <p className="text-xs text-zinc-600 max-w-xs text-center">The edited video is also kept in All Videos, so you can leave this page while it works.</p>
                   </div>
                 ) : (
                   <div className="w-full max-w-2xl mx-auto flex flex-col gap-6">

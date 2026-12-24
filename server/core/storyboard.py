@@ -670,7 +670,7 @@ def normalise(data, base=None):
             scene = {"title": str(sc.get("title") or sc.get("heading") or "").strip()[:120],
                      "visual": str(sc.get("visual") or sc.get("picture") or "").strip()[:900],
                      "onscreen": str(sc.get("onscreen") or sc.get("headline") or "").strip()[:120], "lines": lines}
-            for extra in ("points", "stat", "emoji", "image"):
+            for extra in ("points", "stat", "emoji", "image", "search"):
                 if sc.get(extra) not in (None, "", []):
                     scene[extra] = sc[extra]
             scenes.append(scene)
