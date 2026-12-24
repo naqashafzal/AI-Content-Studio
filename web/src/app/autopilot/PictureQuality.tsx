@@ -65,8 +65,14 @@ export default function PictureQuality({ status, onChanged }: { status?: Picture
       </div>
       {current?.paused?.flux_space && <p className="text-xs text-amber-300">Sharp engine (FLUX) is resting: {current.paused.flux_space}.</p>}
       <p className="text-xs text-zinc-400">
-        The sharp engine (FLUX) is free, but without an account it only draws a few pictures per day. After that the tool uses the
-        basic engine (softer pictures, one every 45 seconds). <b className="text-zinc-200">A free Hugging Face token gives the sharp engine more pictures per day.</b>
+        Every picture is checked before it goes into a video: it must show what the voice is talking about. If the drawn picture
+        is wrong, the tool looks for a free real photo (NASA, Wikimedia Commons, iNaturalist), and if nothing fits it shows an
+        animated graphic instead of a wrong picture.
+      </p>
+      <p className="text-xs text-zinc-400">
+        The sharp engine (FLUX) is free, but without an account it only draws a few pictures per day. After that explainer
+        videos use real photos and animated graphics; the basic engine (soft pictures, one every 45 seconds) is only used
+        for story videos with drawn characters. <b className="text-zinc-200">A free Hugging Face token gives the sharp engine more pictures per day.</b>
       </p>
 
       {current?.hf_token_set ? (

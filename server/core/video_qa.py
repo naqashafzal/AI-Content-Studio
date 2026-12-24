@@ -30,6 +30,18 @@ def _ffmpeg_log(args, timeout=600):
                           capture_output=True, text=True, timeout=timeout).stderr
 
 
+def _scene_plan(visuals):
+    """The scene list the animated explainer saved (visuals/scenes.json), or None for older / other kinds of video."""
+    try:
+        with open(os.path.join(visuals, "scenes.json"), encoding="utf-8") as f:
+            plan = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if isinstance(plan, list) and plan and all(isinstance(s, dict) and "kind" in s and "file" in s for s in plan):
+        return plan
+    return None
+
+
 def _words(text):
     return re.findall(r"[a-z0-9']+", (text or "").lower())
 
@@ -122,13 +134,27 @@ def inspect_video(video_path, script="", aspect="16:9", expect_captions=True, sc
         elif duration and abs(float(cartoon.get("duration") or 0) - duration) > max(2.0, duration * 0.05):
             warnings.append("The 3D animation and the voice have different lengths.")
     elif os.path.isdir(visuals):
-        pics = [p for p in os.listdir(visuals) if p.startswith("illustration_")]
-        scenes = scene_count or len([p for p in os.listdir(visuals) if p.startswith("scene_")]) or len(pics)
-        facts["pictures"] = f"{len(pics)} drawn for {scenes} scenes"
-        if scenes and len(pics) < max(2, scenes * 0.4):
-            issues.append(f"Too few pictures were drawn ({len(pics)} for {scenes} scenes).")
-        elif scenes and len(pics) < scenes * 0.8:
-            warnings.append(f"Some pictures are reused ({len(pics)} drawn for {scenes} scenes).")
+        plan = _scene_plan(visuals)
+        if plan:
+            # animated scenes: a scene is a checked picture or a planned graphic (number, comparison, question, ...).
+            # "fallback" marks a scene that should have had a picture but no fitting one was found.
+            shown = [s for s in plan if s.get("file")]
+            missed = [s for s in plan if s.get("fallback")]
+            graphics = len(plan) - len(shown)
+            facts["scenes"] = f"{len(shown)} picture(s), {graphics} animated graphic(s)"
+            wanted = len(shown) + len(missed)
+            if wanted >= 3 and len(missed) > wanted * 0.5:
+                issues.append(f"A fitting picture was found for only {len(shown)} of {wanted} picture scenes.")
+            elif missed:
+                warnings.append(f"{len(missed)} scene(s) had no fitting picture and show an animated icon instead.")
+        else:
+            pics = [p for p in os.listdir(visuals) if p.startswith("illustration_")]
+            scenes = scene_count or len([p for p in os.listdir(visuals) if p.startswith("scene_")]) or len(pics)
+            facts["pictures"] = f"{len(pics)} drawn for {scenes} scenes"
+            if scenes and len(pics) < max(2, scenes * 0.4):
+                issues.append(f"Too few pictures were drawn ({len(pics)} for {scenes} scenes).")
+            elif scenes and len(pics) < scenes * 0.8:
+                warnings.append(f"Some pictures are reused ({len(pics)} drawn for {scenes} scenes).")
 
     checks_file = os.path.join(visuals, "picture_checks.json")
     if os.path.exists(checks_file):
@@ -136,13 +162,19 @@ def inspect_video(video_path, script="", aspect="16:9", expect_captions=True, sc
             pc = json.load(open(checks_file, encoding="utf-8"))
             kept = [c for c in pc.get("checks", {}).values() if not c.get("removed")]
             unsafe_kept = [c for c in kept if not c.get("safe")]
-            on_topic = sum(1 for c in kept if c.get("matches") and not c.get("abstract"))
+            on_topic = sum(1 for c in kept if c.get("matches") and not c.get("abstract") and not c.get("ugly"))
+            unchecked = sum(1 for c in kept if c.get("unchecked"))
             facts["pictures_on_topic"] = f"{on_topic}/{len(kept)}"
             facts["unsafe_pictures_removed"] = pc.get("rejected_unsafe", 0)
             if unsafe_kept:
                 issues.append(f"{len(unsafe_kept)} picture(s) flagged as not family-safe are still in the video.")
+            # pictures that do not show what the voice talks about make the whole video look wrong: that blocks the upload
             if kept and on_topic < len(kept) * 0.5:
-                warnings.append(f"Only {on_topic} of {len(kept)} pictures clearly show the topic.")
+                issues.append(f"Only {on_topic} of {len(kept)} pictures clearly show the topic.")
+            elif kept and on_topic < len(kept) * 0.8:
+                warnings.append(f"{len(kept) - on_topic} of {len(kept)} pictures do not clearly show the topic.")
+            if unchecked and unchecked >= len(kept) * 0.5:
+                warnings.append(f"{unchecked} of {len(kept)} pictures could not be checked (the picture checker did not answer).")
         except (OSError, ValueError):
             pass
 

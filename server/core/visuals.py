@@ -6,7 +6,8 @@ Every mode produces one silent background.mp4 that matches the video shape and t
 * My Images & Clips   - the user's own pictures (slow zoom) and video clips (trimmed / looped)
 * Free Photos         - openly licensed photos from Openverse, one per few seconds, with credits
 * AI Pictures         - Gemini-generated pictures, one per few seconds
-* AI Illustrations    - free cartoon / infographic-style pictures drawn through FreeLLMAPI
+* AI Illustrations    - animated explainer scenes: a checked picture of what is being said (free picture AI or a
+                        real photo from NASA / public-domain libraries) or an animated graphic (server/core/motion.py)
 * Stock Video (Free)  - the user's own clip library (assets/stock_clips, matched by file name), then free
                         Wikimedia Commons clips (no key; Pixabay too if a key is set), then free photos
 """
@@ -988,7 +989,15 @@ def _ask_scene_list(google_client, prompt, count):
                            "headline": str(item.get("headline") or "").strip()[:60],
                            "stat": str(item.get("stat") or "").strip()[:24],
                            "characters": [str(c) for c in (item.get("characters") or []) if str(c).strip()][:6]
-                           if isinstance(item.get("characters"), list) else []})
+                           if isinstance(item.get("characters"), list) else [],
+                           # explainer scenes: what kind of scene, a search phrase for a real photo, graphic texts
+                           "kind": str(item.get("kind") or "").strip().lower()[:12],
+                           "search": str(item.get("search") or "").strip()[:60],
+                           "search2": str(item.get("search2") or "").strip()[:60],
+                           "label": str(item.get("label") or "").strip()[:40],
+                           "small": str(item.get("small") or "").strip()[:26],
+                           "big": str(item.get("big") or "").strip()[:26],
+                           "times": str(item.get("times") or "").strip()[:14]})
         elif str(item).strip():
             scenes.append({"picture": str(item).strip(), "emoji": "", "headline": "", "stat": "", "characters": []})
     while len(scenes) < count:
@@ -1117,22 +1126,316 @@ def _fit_ready_picture(source, out_path, size=(1536, 1024), keep=0.78):
         backdrop.save(out_path, "PNG")
 
 
-def build_illustrations(google_client, config, topic, texts, total_duration, width, height, aspect, workdir, out_path, log,
-                        output_dir=None):
-    """AI pictures for every part of the narration, laid out and animated.
+# --------------------------------------------------------------------------- shots that follow the sentences
+_SENT_END = re.compile(r"[.!?…。！？][\"'”’)\]]*$")
+_CLAUSE_END = re.compile(r"[,;:—–][\"'”’)\]]*$")
 
-    With a storyboard (config["STORYBOARD"]) the pictures follow the spoken lines exactly, use the
-    director's notes and repeat each character's description so they look the same in every shot."""
+
+def plan_plain_shots(script, words, duration, seconds_per_picture=6.0, max_shots=40):
+    """Narration without a storyboard -> shots that begin and end with the sentences: [{start, end, text}].
+    The picture then changes when the narrator moves on to the next idea, not in the middle of a sentence.
+    Long sentences are cut at a comma, very short ones share a picture."""
+    spp = max(3.0, float(seconds_per_picture or 6))
+    duration = max(1.0, float(duration or 0))
+    words = [w for w in (words or []) if str(w.get("word") or "").strip() and w.get("start") is not None]
+    pieces = []                                   # {"start", "end", "text", "words"}
+
+    def piece(ws):
+        return {"start": float(ws[0]["start"]), "end": float(ws[-1].get("end") or ws[-1]["start"]),
+                "text": " ".join(str(w["word"]).strip() for w in ws), "words": ws}
+
+    if len(words) >= 4:
+        cur = []
+        for w in words:
+            cur.append(w)
+            if _SENT_END.search(str(w["word"]).strip()):
+                pieces.append(piece(cur))
+                cur = []
+        if cur:
+            pieces.append(piece(cur))
+        if len(pieces) < 2 and duration > spp * 1.6:   # the words carry no punctuation: cut by time
+            pieces, cur = [], []
+            for w in words:
+                cur.append(w)
+                if float(w.get("end") or w["start"]) - float(cur[0]["start"]) >= spp:
+                    pieces.append(piece(cur))
+                    cur = []
+            if cur:
+                pieces.append(piece(cur))
+    if not pieces:                                # no word timings: spread the sentences by their length
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?…。！？])\s+", str(script or "")) if s.strip()]
+        if not sentences:
+            return []
+        total, t = sum(len(s) + 10 for s in sentences), 0.0
+        for s in sentences:
+            share = duration * (len(s) + 10) / total
+            pieces.append({"start": t, "end": t + share, "text": s, "words": []})
+            t += share
+
+    def split(p):
+        ws, length = p["words"], p["end"] - p["start"]
+        if length <= spp * 1.4 or len(ws) < 6:
+            return [p]
+        parts = max(2, int(round(length / spp)))
+        target = p["start"] + length / parts
+        best, best_score = None, None
+        for idx in range(2, len(ws) - 2):
+            end = float(ws[idx].get("end") or ws[idx]["start"])
+            if end - p["start"] < 1.8 or p["end"] - end < 1.8:
+                continue
+            clause = bool(_CLAUSE_END.search(str(ws[idx]["word"]).strip()))
+            if not clause and length <= spp * 2:
+                continue                           # only cut mid-phrase when the sentence is really long
+            score = abs(end - target) - (spp * 0.5 if clause else 0)
+            if best_score is None or score < best_score:
+                best, best_score = idx, score
+        if best is None:
+            return [p]
+        return [piece(ws[:best + 1])] + split(piece(ws[best + 1:]))
+
+    pieces = [q for p in pieces for q in split(p)]
+
+    def merge(a, b):
+        return {"start": a["start"], "end": b["end"], "text": f"{a['text']} {b['text']}".strip(), "words": a["words"] + b["words"]}
+
+    limit = spp * 1.8
+    while len(pieces) > 1:
+        lengths = [p["end"] - p["start"] for p in pieces]
+        i = min(range(len(pieces)), key=lambda k: lengths[k])
+        if lengths[i] >= 1.6 and len(pieces) <= max_shots:
+            break
+        left = lengths[i - 1] if i > 0 else None
+        right = lengths[i + 1] if i + 1 < len(pieces) else None
+        j = i - 1 if right is None or (left is not None and left < right) else i
+        if len(pieces) <= max_shots and pieces[j + 1]["end"] - pieces[j]["start"] > limit:
+            break                                   # merging would make a far too long shot: keep the short one
+        pieces[j:j + 2] = [merge(pieces[j], pieces[j + 1])]
+    shots = []
+    for i, p in enumerate(pieces):
+        start = 0.0 if i == 0 else max(0.0, p["start"] - 0.12)
+        shots.append({"start": start, "end": duration, "text": p["text"]})
+        if i:
+            shots[i - 1]["end"] = start
+    return [s for s in shots if s["end"] - s["start"] > 0.05] or shots[:1]
+
+
+_WHO = re.compile(r"\b(characters?|mascots?|faces?|heads?|people|persons?|presenter|narrator|host|man|woman|boy|girl)\b", re.I)
+
+
+def look_only(style):
+    """The art direction without the parts that say WHO is in the picture ("simple characters with round heads",
+    "Recurring character: ..."): those made every picture a face. What is shown comes from the scene, not the style."""
+    style = re.split(r"\.?\s*Recurring character:", str(style or ""), flags=re.I)[0]
+    parts = [p.strip() for p in re.split(r"[,;]|\.\s", style) if p.strip()]
+    kept = [p for p in parts if not _WHO.search(p)]
+    return ", ".join(kept).strip(" .") or DEFAULT_ILLUSTRATION_STYLE
+
+
+_PIC_STOP = set("""a an and are as at be by for from in into is it its of on or over that the their this to with near
+next very big large small huge giant tiny glowing bright dark showing shows shown view shot picture image photo scene
+flat cartoon illustration vector style background while under above behind front inside outside against""".split())
+
+
+# A search phrase that only means "some person". The photo libraries answer it with photos of real, recognisable
+# people (a speaker at an event for "tall person"): such a scene gets a drawing or an animated graphic, never a photo.
+_PERSON_ONLY = re.compile(
+    r"^(?:(?:a|an|the|one|two|some|many|very|tall|taller|short|young|old|big|giant|huge|tiny|small|average|normal|"
+    r"adult|human|real|single|whole|standing|ordinary|modern)\s+)*"
+    r"(?:person|persons|people|humans?|human beings?|man|men|woman|women|boys?|girls?|child|children|kids?|adults?|"
+    r"teenagers?|teens?|bab(?:y|ies)|toddlers?|crowds?|you|someone|somebody|everyone|body|bodies|faces?|guys?|"
+    r"students?|patients?|workers?|viewers?|friends?|family|families)$", re.I)
+
+
+def photo_phrases(scene):
+    """The search phrases of a scene that may be looked up in the photo libraries (see _PERSON_ONLY)."""
+    phrases = [str(scene.get(k) or "").strip() for k in ("search", "search2")]
+    return [p for p in phrases if p and not _PERSON_ONLY.match(p)]
+
+
+def _search_words(text, limit=3):
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z-]+", str(text or "")) if w.lower() not in _PIC_STOP and len(w) > 2]
+    return " ".join(words[:limit])
+
+
+def _heuristic_scenes(shots, topic):
+    """Scene plan without the text AI (it did not answer): decided from the words of each shot."""
+    from server.core import motion
+    scenes = []
+    for i, sh in enumerate(shots):
+        text = sh["text"]
+        number = re.search(r"\d[\d,.]*\s?(?:%|x|times|billion|million|thousand|years?|km|miles?|kg|mg|°[CF])?", text)
+        kind = "picture"
+        if i and re.search(r"\bsubscribe\b|\bfollow\b", text, re.I):
+            kind = "cta"
+        elif i and text.rstrip().endswith("?"):
+            kind = "question"
+        stat = number.group(0).strip()[:14] if number else ""
+        scenes.append({"kind": kind, "picture": text[:240], "search": _search_words(text) or _search_words(topic),
+                       "emoji": "", "headline": " ".join(text.split()[:5]).rstrip(",.;:!?"),
+                       "stat": stat if motion.parse_stat(stat) else "", "label": "", "small": "", "big": "", "times": "",
+                       "characters": []})
+    return scenes
+
+
+def _spread_searches(google_client, topic, shots, scenes):
+    """The planner sometimes gives the same photo search phrase to most shots ("red supergiant star" x7): there are
+    not that many different good photos of one thing, and the video would show one subject all the way through.
+    When a phrase is used for more than two shots, ask once more, only for what each of those shots names."""
+    def key(sc):
+        return re.sub(r"\s+", " ", str(sc.get("search") or "").strip().lower())
+
+    counts = {}
+    for sc in scenes:
+        if key(sc):
+            counts[key(sc)] = counts.get(key(sc), 0) + 1
+    repeated = {k for k, n in counts.items() if n > 2}
+    if not repeated:
+        return
+    again = [i for i, sc in enumerate(scenes) if i and key(sc) in repeated]     # the opening shot keeps the main subject
+    if not again:
+        return
+    lines = "\n".join(f'{n + 1}. "{shots[i]["text"][:300]}"' for n, i in enumerate(again))
+    prompt = (
+        f"These are {len(again)} lines from the narration of a video about '{topic}'. For each line, name the ONE real "
+        "thing that line itself talks about and that a photo library has photos of, in 1 to 3 plain English words "
+        '(for example "Saturn", "Jupiter", "Mars", "passenger airplane", "human heart"). Take a specific thing that '
+        'the line names. When a line names no such thing (it only says "it", "this star", a number, or asks the '
+        f'viewer something), answer with an empty text. Return a JSON array of exactly {len(again)} objects: '
+        f'{{"search": "..."}}.\n\nLines:\n{lines}')
+    try:
+        raw = google_client._generate_text(prompt, as_json=True)
+        match = re.search(r"\[.*\]", raw, re.DOTALL)
+        data = json.loads(match.group(0) if match else raw)
+        if isinstance(data, dict):
+            data = next((v for v in data.values() if isinstance(v, list)), [])
+    except Exception as e:
+        logging.warning(f"Could not get better photo search phrases: {e}")
+        return
+    if not isinstance(data, list) or len(data) != len(again):
+        return
+    for i, item in zip(again, data):
+        phrase = str(item.get("search") if isinstance(item, dict) else item or "").strip()[:60]
+        if phrase and phrase.lower() != key(scenes[i]):
+            scenes[i]["search2"] = scenes[i]["search"]      # the general phrase stays as the backup search
+            scenes[i]["search"] = phrase
+
+
+def _explainer_scenes(google_client, topic, shots, brief, cards_on):
+    """What the viewer sees in each shot of a plain narration: a picture of the thing being talked about,
+    or an animated graphic (big number, size comparison, question, subscribe button)."""
+    from server.core import motion
+    count = len(shots)
+    numbered = "\n".join(f'{i + 1}. "{s["text"][:300]}"' for i, s in enumerate(shots))
+    card_rule = ('"emoji": one fitting emoji. "headline": a catchy title for the shot in the SAME LANGUAGE as the '
+                 'narration: 2-5 words of natural language in Title Case, like "A Monster Star Awakens" or "Buried Deep '
+                 'Inside" (not a clipped note like "Radius 2150 times Sun").\n'
+                 if cards_on else '"emoji": one fitting emoji. "headline": "".\n')
+    prompt = (
+        f"You are the visual director of a narrated explainer video about '{topic}'. The narration is cut into "
+        f"{count} shots (listed below). Decide what the viewer SEES during each shot. Return a JSON array of exactly "
+        f"{count} objects with these keys:\n"
+        '"kind": one of\n'
+        '  "picture"  - a picture of the thing being talked about. Use this for most shots.\n'
+        '  "number"   - a big animated number: only when the shot is mainly about ONE number that is said in it.\n'
+        '  "compare"  - an animated size comparison of two things: use it whenever the shot says one thing is N '
+        'times bigger, wider, heavier, longer, faster or more than another named thing (for example "its radius is '
+        '2,150 times the Sun\'s").\n'
+        '  "question" - only when the narrator asks the viewer a question.\n'
+        '  "cta"      - only when the narrator asks the viewer to subscribe, follow or like.\n'
+        '"picture": a prompt for an image generator (needed for EVERY shot, it is the backup for the other kinds): '
+        'describe ONLY what is seen, the main subject FIRST, then the setting and colours. One sentence, at most 28 '
+        'words. Show the real thing THIS shot talks about (an object, animal, place, planet, machine, food, body '
+        'part...): when the shot names Saturn, show Saturn; when it names an airplane, show an airplane. Do NOT '
+        'invent a presenter, host, narrator or mascot, and do not put people in the picture unless the narration '
+        'itself is about people. No text in the picture.\n'
+        '"search": 1 to 3 plain English words that find a REAL photo for THIS shot in a photo library: the one '
+        'real thing this shot names, for example "Saturn", "Jupiter", "Mars", "passenger airplane", "energy drink", '
+        '"human heart". Use the main subject of the video only for shots that name nothing else, so most shots '
+        'have a DIFFERENT search phrase. If the exact thing is obscure, name its general kind (for example "red '
+        'supergiant star"). No adjectives like "giant" or "tiny", no imagined scenes. Never a person ("person", '
+        '"man", "scientist", "tall person"): for a shot about people or the human body name the object, organ or '
+        'thing involved instead ("human skeleton", "running shoes", "doorway", "measuring tape").\n'
+        '"search2": a backup search phrase for the same shot: a broader or other real thing that also fits what is '
+        'said (for example "planet" for Saturn, "airliner" for passenger airplane, "red supergiant star" for a named '
+        'star).\n'
+        '"stat": the number said in this shot, written short with its unit (at most 14 characters, for example '
+        '"2,150x", "10 billion", "1,000 years", "400 mg"), or "" when the shot has no number. Only numbers that are '
+        'really said in the shot.\n'
+        '"label": for kind "number": 2-5 words that finish the number without repeating its unit (for "1,000 years": '
+        '"to fly around it"; for "10 billion": "times the Sun\'s volume"); for kind "cta": ONE word for the '
+        'button in the narration language (for example SUBSCRIBE); otherwise "".\n'
+        '"small", "big", "times": only for kind "compare": the names of the two things (1-3 words each) and how many '
+        'times bigger the big one is, as digits (for example "2150"); otherwise "".\n'
+        + card_rule +
+        'The first shot must be kind "picture" and must show the main subject of the whole video (it is the '
+        'opening image). At least two thirds of the shots must be kind "picture", each with a different main '
+        'subject where the narration allows it.\n'
+        f"\nBackground: {brief}\n\nShots:\n{numbered}")
+    scenes = _ask_scene_list(google_client, prompt, count)
+    if not any(sc.get("picture") or sc.get("headline") for sc in scenes):
+        logging.warning("The text AI gave no scene plan; planning the scenes from the words of the narration.")
+        scenes = _heuristic_scenes(shots, topic)
+    _spread_searches(google_client, topic, shots, scenes)
+    graphics, last_pair = 0, None
+    for i, (sc, sh) in enumerate(zip(scenes, shots)):
+        kind = str(sc.get("kind") or "picture").strip().lower()
+        if kind not in ("picture", "number", "compare", "question", "cta") or not cards_on or i == 0:
+            kind = "picture"
+        sc["times"] = str(sc.get("times") or "").strip()
+        if kind == "number" and not str(sc.get("stat") or "").strip():
+            kind = "picture"
+        ratio = motion.parse_stat(sc["times"].lstrip("x×").strip(), years=False) if kind == "compare" else None
+        pair = (str(sc.get("small") or "").lower(), str(sc.get("big") or "").lower())
+        if kind == "compare" and not (ratio and all(pair)):
+            kind = "number" if str(sc.get("stat") or "").strip() else "picture"
+        elif kind == "compare" and (ratio["value"] >= 100_000 or pair == last_pair):
+            # two balls cannot show "ten billion times", and the same two balls twice in a row look like a repeat:
+            # the number itself is the picture then
+            kind = "number" if motion.parse_stat(sc.get("stat")) else "picture"
+            if kind == "number" and not sc.get("label"):
+                sc["label"] = f"× {sc['small']}"
+        last_pair = pair if kind == "compare" else None
+        if kind in ("number", "compare"):
+            graphics += 1
+            if graphics > max(1, round(count * 0.3)):   # keep the video mostly pictures
+                kind = "picture"
+        sc["kind"] = kind
+        if not sc.get("picture"):
+            sc["picture"] = sh["text"][:240]
+        sc["search"] = re.sub(r"[^\w\s-]", " ", str(sc.get("search") or "")).strip()[:60] or _search_words(sc["picture"]) \
+            or _search_words(topic)
+        sc["search2"] = re.sub(r"[^\w\s-]", " ", str(sc.get("search2") or "")).strip()[:60]
+        if sc["search2"].lower() == sc["search"].lower():
+            sc["search2"] = ""
+        if kind == "number" and not sc.get("label"):
+            sc["label"] = sc.get("headline") or ""
+    return scenes
+
+
+def build_illustrations(google_client, config, topic, texts, total_duration, width, height, aspect, workdir, out_path, log,
+                        output_dir=None, script="", words=None, stop=None):
+    """Pictures and animated graphics for every part of the narration, laid out and animated (server/core/motion.py).
+
+    * With a storyboard (config["STORYBOARD"]) the pictures follow the spoken lines exactly, use the director's
+      notes and repeat each character's description so they look the same in every shot.
+    * A plain narration is cut at its sentences; each shot shows the thing being talked about.
+    * Every picture is checked against its scene. A picture that does not show the subject is never used:
+      another source is tried (picture AI, real photo from NASA / free libraries), and if nothing fits the
+      scene becomes an animated graphic instead.
+
+    Returns a short summary text for the job log."""
     from concurrent.futures import ThreadPoolExecutor
-    from server.core.free_ai import draw_picture, ImageRateLimited, vision_check, PICTURE_ENGINE_NAMES
+    from server.core import free_ai, motion, photo_sources
+    from server.core.free_ai import draw_picture, ImageRateLimited, vision_check, picture_ok, PICTURE_ENGINE_NAMES
     from server.core import storyboard as sb_mod
     os.makedirs(workdir, exist_ok=True)
     board = config.get("STORYBOARD") if isinstance(config.get("STORYBOARD"), dict) else None
     style = (config.get("ILLUSTRATION_STYLE") or (board or {}).get("style") or DEFAULT_ILLUSTRATION_STYLE).strip()
     cards_on = bool(config.get("INFO_CARDS", True))
     brief = (config.get("VIDEO_DESCRIPTION") or "")[:800]
+    story = bool(board and board.get("characters"))   # drawn characters: only the picture AI can keep them alike
 
-    # ---- 1. shots: when each picture is shown and what it should show
+    # ---- 1. shots: when each scene is shown and what it should show
     shots = []
     if board and board.get("scenes"):
         shots = plan_shots(board, load_timeline(output_dir) if output_dir else [], total_duration,
@@ -1144,65 +1447,68 @@ def build_illustrations(google_client, config, topic, texts, total_duration, wid
         seen_scene = set()
         for sh, sc in zip(shots, scenes):
             src = board["scenes"][sh["scene"]]
+            sc["kind"] = "picture"
             sc["emoji"] = str(src.get("emoji") or "")[:4]
             sc["headline"] = str(src.get("onscreen") or "")[:60]
             sc["stat"] = str(src.get("stat") or "")[:24]
             sc["points"] = src.get("points") or []
+            sc["search"] = _search_words(src.get("title") or sc["picture"])
             if src.get("image") and sh["scene"] not in seen_scene:
                 sc["ready_image"] = src["image"]     # e.g. a picture that came with the blog post
             seen_scene.add(sh["scene"])
-        durations = [sh["end"] - sh["start"] for sh in shots]
     else:
-        count = len(texts)
-        numbered = "\n".join(f"{i + 1}. {t[:300]}" for i, t in enumerate(texts))
-        card_rule = (
-            'For each part also write an infographic card in the SAME LANGUAGE as the narration: "emoji" (one emoji that '
-            'fits), "headline" (2-6 words, the key idea of that part), "stat" (a short number or fact from the narration '
-            'such as "400 mg" or "3x faster", or "" if the part has no number). Roughly one part in four may have an empty '
-            'headline and stat (pure picture moment). Use only numbers that are said in the narration.'
-            if cards_on else 'Set "emoji", "headline" and "stat" to "".')
-        scenes = _ask_scene_list(google_client, (
-            f"A narrated illustrated video about '{topic}' is split into {count} parts. For each part write a "
-            f'"picture" prompt for an image generator: one clear scene, one or two sentences, that shows exactly what is '
-            f"said (characters, objects, simple diagrams, maps or comparisons drawn as pictures). Describe the main "
-            f"character the same way in every part so it looks the same. Change the framing from part to part. "
-            f"Never ask for written words, numbers, labels or logos inside the picture. {card_rule} "
-            f'Return a JSON array of exactly {count} objects with keys "picture", "emoji", "headline", "stat".'
-            f"\n\nBackground: {brief}\n\nParts:\n{numbered}"), count)
-        durations = None
+        shots = plan_plain_shots(script, words, total_duration, config.get("SECONDS_PER_PICTURE") or 6)
+        if not shots:                                # nothing to go by: equal slices of the narration
+            n = max(1, len(texts))
+            shots = [{"start": total_duration * i / n, "end": total_duration * (i + 1) / n, "text": t}
+                     for i, t in enumerate(texts or [topic])]
+        for sh in shots:
+            sh.setdefault("speaker", "")
+        scenes = _explainer_scenes(google_client, topic, shots, brief, cards_on)
     count = len(scenes)
-    pic_aspect = "16:9" if cards_on else aspect  # the card layout shows a wide picture panel in every shape
+    pic_aspect = "16:9" if cards_on else aspect  # the card layout shows a wide picture frame in every shape
 
-    # ---- 2. draw
+    # ---- 2. a fitting picture for every "picture" scene
     check_on = bool(config.get("PICTURE_CHECK", True))
     kids = bool(config.get("KIDS_SAFE", False))
-    checks, engines = {}, {}
+    source = str(config.get("PICTURE_SOURCE") or "auto").strip().lower()     # auto | ai | photos
+    photos_on = (check_on and not story and source != "ai" and bool(config.get("REAL_PHOTOS", True))
+                 and (free_ai.freellmapi_configured(config) or free_ai.vision_configured(config)))
+    checks, engines, credits = {}, {}, {}
     seed = int(config.get("PICTURE_SEED") or (abs(hash(str(config.get("JOB_ID") or topic))) % 2_000_000_000) or 7)
     deadline = time.time() + 60 * float(config.get("ILLUSTRATION_MAX_MINUTES") or 30)
     pace = {"next": 0.0, "interval": 0.0, "limited": 0}  # one shared queue of request times
     pace_lock = threading.Lock()
-    safety = ("Family-friendly and safe for children: fully clothed characters, no nudity, no suggestive poses, "
-              "no gore. No text, no letters, no numbers, no watermark.")
+    used_photos = set()
+    # The basic keyless picture engine draws soft pictures that are often blobs or faces. A narrated explainer uses
+    # it only when asked to (BASIC_PICTURE_TRIES > 0): a real photo or a clean animated graphic looks better.
+    # (Stories with drawn characters, and "AI pictures only", have nothing else and keep using it.)
+    basic_budget = None if (story or not photos_on) else max(0, int(config.get("BASIC_PICTURE_TRIES") or 0))
+    people_safety = ("Family-friendly and safe for children: fully clothed characters, no nudity, no suggestive poses, "
+                     "no gore. No text, no letters, no numbers, no watermark.")
+    plain_safety = "No text, no letters, no numbers, no watermark."
 
-    def prompt_for(i):
+    def pic_path(i):
+        return os.path.join(workdir, f"illustration_{i + 1}.png")
+
+    def prompt_for(i, simple=False):
         sc = scenes[i]
         sheet = sb_mod.character_sheet(board, sc.get("characters")) if board else ""
-        return f"{style}. {sc['picture'] or topic}. {(sheet + '. ') if sheet else ''}{safety}"
+        subject = sc["picture"] or shots[i]["text"] or topic
+        if story or sheet:
+            return f"{style}. {subject}. {(sheet + '. ') if sheet else ''}{people_safety}"
+        if simple and sc.get("search"):
+            subject = sc["search"]
+        return f"{subject}. {look_only(style)}. {people_safety if kids else plain_safety}"
 
-    def draw(i):
-        out = os.path.join(workdir, f"illustration_{i + 1}.png")
-        if os.path.exists(out) and os.path.getsize(out) > 1000:  # a retry reuses pictures already drawn
-            return out
-        ready = scenes[i].get("ready_image")
-        if ready and os.path.exists(ready):
-            try:
-                _fit_ready_picture(ready, out)
-                engines[i] = "blog picture"
-                return out
-            except Exception as e:
-                logging.warning(f"Could not use the ready picture {ready}: {e}")
+    def draw_ai(i, prompt, out, seed_shift=0, max_failures=2, sharp_only=False, want=""):
+        """One drawn picture, checked. Returns (engine, verdict) or (None, None).
+        sharp_only: do not fall back to the basic engine (one soft picture every 45 s, often wrong).
+        want: what the picture was asked to show, when that is simpler than the scene's full description."""
         failures = 0
-        while failures < 3:
+        while failures < max_failures:
+            if stop and stop():
+                raise InterruptedError("stopped")
             with pace_lock:  # book the next free slot (providers that allow one picture every N seconds)
                 slot = max(pace["next"], time.time())
                 pace["next"] = slot + pace["interval"]
@@ -1211,84 +1517,248 @@ def build_illustrations(google_client, config, topic, texts, total_duration, wid
             if slot > time.time():
                 time.sleep(slot - time.time())
             try:
-                provider = draw_picture(config, prompt_for(i), out, pic_aspect, seed=seed)
+                if basic_budget is not None and not sharp_only \
+                        and free_ai.picture_engine_status(config).get("active") == "pollinations":
+                    with pace_lock:      # the basic engine is slow and misses often: only a few tries per video
+                        if pace.get("basic", 0) >= basic_budget:
+                            return None, None
+                        pace["basic"] = pace.get("basic", 0) + 1
+                skip = ()
+                if sharp_only:      # FreeLLMAPI without picture keys hands the job to the same basic engine
+                    skip = ("pollinations", "freellmapi") if pace.get("freellmapi_basic") else ("pollinations",)
+                provider = draw_picture(config, prompt, out, pic_aspect, seed=seed + seed_shift, skip=skip)
+                if sharp_only and provider == "pollinations":
+                    pace["freellmapi_basic"] = True     # this one is checked like any other; no more are asked for
                 _tidy_picture(out, provider)
-                engines[i] = provider
+                verdict = {"safe": True, "matches": True, "abstract": False, "ugly": False, "reason": "not checked",
+                           "unchecked": True}
                 if check_on:
                     try:
-                        verdict = vision_check(config, out, topic, scenes[i]["picture"], kids)
+                        verdict = vision_check(config, out, topic, want or scenes[i]["picture"] or shots[i]["text"], kids)
                     except Exception as e:
-                        verdict = {"safe": not kids, "matches": True, "abstract": False,
+                        verdict = {"safe": not kids, "matches": True, "abstract": False, "ugly": False,
                                    "reason": f"not checked ({str(e)[:80]})", "unchecked": True}
-                    checks[i + 1] = dict(verdict, attempt=failures + 1)
-                    if not verdict["safe"]:
-                        checks[i + 1]["removed"] = True
-                        os.remove(out)
-                        failures += 1
-                        pace["unsafe"] = pace.get("unsafe", 0) + 1
-                        log(f"🛡️ Picture {i + 1} rejected by the Picture Checker ({verdict['reason']}); drawing again.")
-                        continue
-                log(f"Illustration {i + 1}/{count} drawn ({PICTURE_ENGINE_NAMES.get(provider, provider)})")
-                return out
+                verdict = dict(verdict, attempt=failures + 1, engine=provider)
+                if not verdict["safe"]:
+                    os.remove(out)
+                    failures += 1
+                    pace["unsafe"] = pace.get("unsafe", 0) + 1
+                    log(f"🛡️ Picture {i + 1} rejected by the Picture Checker ({verdict['reason']}); drawing again.")
+                    continue
+                return provider, verdict
             except ImageRateLimited as e:
                 with pace_lock:
                     pace["limited"] += 1
                     pace["interval"] = max(pace["interval"], float(e.interval_seconds))
                     pace["next"] = max(pace["next"], time.time() + e.wait_seconds)
+            except InterruptedError:
+                raise
             except Exception as e:
                 failures += 1
                 pace["errors"] = pace.get("errors", 0) + 1
                 logging.warning(f"Illustration {i + 1} try {failures} failed: {e}")
-                if failures == 3:
-                    log(f"⚠️ Illustration {i + 1} failed 3 times: {str(e)[:160]}")
-                time.sleep(4 * failures)
+                if sharp_only:
+                    break                # the sharp engine is not available right now: use another source
+                time.sleep(3 * failures)
+        return None, None
+
+    def obtain(i):
+        sc, out = scenes[i], pic_path(i)
+        if sc.get("kind", "picture") != "picture":
+            return None
+        if os.path.exists(out) and os.path.getsize(out) > 1000:  # a retry reuses pictures already accepted
+            engines.setdefault(i, "kept")
+            return out
+        ready = sc.get("ready_image")
+        if ready and os.path.exists(ready):
+            try:
+                _fit_ready_picture(ready, out)
+                engines[i] = "blog picture"
+                return out
+            except Exception as e:
+                logging.warning(f"Could not use the ready picture {ready}: {e}")
+        sharp = free_ai.picture_engine_status(config).get("active") in ("flux_space", "freellmapi")
+        if story or not photos_on:
+            steps = ["ai", "ai2"]
+        else:   # the sharp picture AI first (when it is available), a real photo if it draws the wrong thing
+            steps = (["sharp"] if sharp and source != "photos" else []) + ["photo"] + (["ai2"] if basic_budget else [])
+        spare = out[:-4] + "_spare.png"          # a story keeps its best try even when the checker is not happy
+        for step in steps:
+            if stop and stop():
+                raise InterruptedError("stopped")
+            if step == "photo":
+                info = None
+                for phrase in photo_phrases(sc):    # the scene's own phrase, then its broader backup phrase
+                    try:
+                        info = photo_sources.find_photo(
+                            config, [phrase, " ".join(phrase.split()[-2:]), " ".join(phrase.split()[:1]),
+                                     _search_words(sc["picture"], 2)],
+                            phrase or sc["picture"], topic, out, used_photos, kids, says=shots[i]["text"])
+                    except photo_sources.CheckerBusy:
+                        with pace_lock:
+                            pace["checker_busy"] = pace.get("checker_busy", 0) + 1
+                        break
+                    except Exception as e:
+                        logging.warning(f"Photo search for scene {i + 1} failed: {e}")
+                        info = None
+                    if info:
+                        break
+                if info:
+                    engines[i] = info["source"]
+                    credits[i] = info
+                    checks[i + 1] = {"safe": True, "matches": True, "abstract": False, "ugly": False,
+                                     "reason": info["reason"], "engine": info["source"], "attempt": 1}
+                    log(f"Picture {i + 1}/{count}: real photo from {photo_sources.SOURCE_NAMES.get(info['source'], info['source'])} ✓")
+                    return out
+                continue
+            simple = step == "ai2" and not story     # the basic engine draws one plain subject, not a whole scene
+            provider, verdict = draw_ai(
+                i, prompt_for(i, simple=simple), out, seed_shift=17 if step == "ai2" else 0, sharp_only=(step == "sharp"),
+                want=(f"{sc['search']} (the narrator says: \"{shots[i]['text'][:200]}\")" if simple and sc.get("search") else ""))
+            if not provider:
+                continue
+            if verdict.get("unchecked") and check_on and basic_budget is not None and provider != "flux_space":
+                # the checker did not answer, and only the sharp engine draws well enough to be used without a check
+                with pace_lock:
+                    pace["checker_busy"] = pace.get("checker_busy", 0) + 1
+                os.remove(out)
+                continue
+            if picture_ok(verdict):
+                checks[i + 1] = verdict
+                engines[i] = provider
+                log(f"Picture {i + 1}/{count}: drawn by {PICTURE_ENGINE_NAMES.get(provider, provider)} ✓")
+                if os.path.exists(spare):
+                    os.remove(spare)
+                return out
+            log(f"🔎 Picture {i + 1} does not show the scene ({verdict.get('reason') or 'wrong subject'}); trying another way.")
+            if story:
+                os.replace(out, spare)
+                checks[i + 1] = dict(verdict, kept_anyway=True)
+                engines[i] = provider
+            else:
+                os.remove(out)
+        if story and os.path.exists(spare):
+            os.replace(spare, out)
+            return out
+        checks[i + 1] = {"safe": True, "matches": False, "abstract": False, "ugly": False, "removed": True,
+                         "reason": "no fitting picture found", "attempt": len(steps)}
+        engines.pop(i, None)
         return None
 
-    log(f"Drawing {count} AI illustrations...")
-    with ThreadPoolExecutor(max_workers=int(config.get("ILLUSTRATION_PARALLEL") or 2)) as pool:
-        results = list(pool.map(draw, range(count)))
-    used = sorted({PICTURE_ENGINE_NAMES.get(v, v) for v in engines.values()})
-    if "pollinations" in engines.values():
-        log("ℹ️ Some pictures came from the basic free engine (softer, one every 45 s) because the better free engine "
-            "had no time left today. A free Hugging Face token in Autopilot > Picture quality gives more.")
+    wanted = sum(1 for sc in scenes if sc.get("kind", "picture") == "picture")
+    log(f"Finding {wanted} picture(s) for {count} scenes"
+        + (f" ({count - wanted} scene(s) are animated graphics)" if count - wanted else "") + "...")
+    with ThreadPoolExecutor(max_workers=int(config.get("ILLUSTRATION_PARALLEL") or 3)) as pool:
+        results = list(pool.map(obtain, range(count)))
     done = [r for r in results if r]
-    if not done:
+    if pace.get("checker_busy"):
+        log(f"⚠️ The Picture Checker did not answer for {pace['checker_busy']} picture(s) (the free AI was busy). "
+            "No unchecked picture was used.")
+    if "pollinations" in engines.values():
+        log("ℹ️ Some pictures came from the basic free picture engine (softer, one every 45 s). "
+            "A free Hugging Face token in Autopilot > Picture quality gives sharp drawn pictures.")
+    if wanted and not done and (story or not cards_on):
         raise VisualsError("No picture engine answered.")
-    if len(done) < count:
-        log(f"⚠️ {count - len(done)} illustration(s) failed; reusing nearby pictures for those parts.")
 
-    # ---- 3. lay out and animate
-    items, last = [], done[0]
+    # scenes without a fitting picture: the picture before it when both show the same thing (it keeps moving while
+    # the card changes), else an animated graphic when the layout has a frame for it, else the nearest picture
+    fallbacks = 0
+    own = list(results)
+    for i, sc in enumerate(scenes):
+        if sc.get("kind", "picture") != "picture" or results[i]:
+            continue
+        same = (i > 0 and own[i - 1] and scenes[i - 1].get("kind", "picture") == "picture" and sc.get("search")
+                and str(sc["search"]).lower() == str(scenes[i - 1].get("search") or "").lower())
+        if same and cards_on and not story:
+            results[i] = own[i - 1]              # own[]: never stretch one picture over three scenes
+            engines[i] = engines.get(i - 1, "")
+            checks.pop(i + 1, None)
+            sc["shared"] = True
+            continue
+        if cards_on and not story:
+            sc["kind"] = "number" if motion.parse_stat(sc.get("stat")) else "icon"
+            sc["fallback"] = True                # the Quality Inspector counts these
+            if sc["kind"] == "number" and not sc.get("label"):
+                sc["label"] = sc.get("headline") or ""
+            fallbacks += 1
+        else:
+            near = next((results[j] for j in sorted(range(count), key=lambda j: abs(j - i)) if results[j]), None)
+            results[i] = near
+    if fallbacks:
+        log(f"ℹ️ {fallbacks} scene(s) had no fitting picture and are shown as animated graphics instead.")
+
+    # ---- 3. animate
     palette = config.get("ILLUSTRATION_PALETTE") or DEFAULT_PALETTE
     if isinstance(palette, str):
         palette = [c.strip() for c in palette.split(",") if c.strip()]
-    for i, r in enumerate(results):
-        last = r or last
-        if cards_on:
-            still = os.path.join(workdir, f"scene_{i + 1}.png")
-            try:
-                items.append(("panel", compose_scene(last, scenes[i], still, width, height, palette, i)))
-                continue
-            except Exception as e:
-                logging.warning(f"Scene layout {i + 1} failed: {e}")
-        items.append(("image", last))
+    m_scenes = []
+    for i, sc in enumerate(scenes):
+        m_scenes.append({"kind": sc.get("kind") or "picture", "picture": results[i], "emoji": sc.get("emoji") or "",
+                         "headline": sc.get("headline") or "", "stat": sc.get("stat") or "", "points": sc.get("points") or [],
+                         "label": sc.get("label") or "", "small": sc.get("small") or "", "big": sc.get("big") or "",
+                         "times": sc.get("times") or "", "start": shots[i]["start"], "end": shots[i]["end"]})
     with open(os.path.join(workdir, "scenes.json"), "w", encoding="utf-8") as f:
         json.dump([{k: v for k, v in sc.items() if k != "ready_image"} |
-                   ({"start": round(shots[i]["start"], 2), "end": round(shots[i]["end"], 2), "says": shots[i]["text"],
-                     "speaker": shots[i]["speaker"]} if shots else {}) | {"engine": engines.get(i, "")}
+                   {"start": round(shots[i]["start"], 2), "end": round(shots[i]["end"], 2), "says": shots[i]["text"],
+                    "speaker": shots[i].get("speaker", ""), "engine": engines.get(i, ""),
+                    "file": os.path.basename(results[i]) if results[i] else "",
+                    "on_topic": (True if sc.get("shared") else
+                                 picture_ok(checks[i + 1]) if (i + 1) in checks and results[i] else None)}
                    for i, sc in enumerate(scenes)], f, indent=1, ensure_ascii=False)
     if checks:
         with open(os.path.join(workdir, "picture_checks.json"), "w", encoding="utf-8") as f:
             json.dump({"checks": checks, "rejected_unsafe": pace.get("unsafe", 0)}, f, indent=1, ensure_ascii=False)
-    build_from_items(items, total_duration, width, height, workdir, out_path, log, durations=durations,
-                     fade=float(config.get("SCENE_FADE_SECONDS", 0.35)))
-    for item in items:  # the see-through layout frames are only needed while rendering
-        if item[0] == "panel":
-            try:
-                os.remove(item[1]["overlay"])
-            except OSError:
-                pass
-    return len(done), ", ".join(used)
+    if credits and output_dir:
+        with open(os.path.join(output_dir, "photo_credits.txt"), "w", encoding="utf-8") as f:
+            f.write("Real photos used in this video (public domain / CC0: no credit is required).\n\n")
+            for i in sorted(credits):
+                c = credits[i]
+                f.write(f"Scene {i + 1}: \"{c['title']}\" - {photo_sources.SOURCE_NAMES.get(c['source'], c['source'])} - {c['page']}\n")
+    try:
+        log("Animating the scenes...")
+        motion.render(m_scenes, out_path, width, height, total_duration, palette=palette, cards=cards_on,
+                      stills_dir=workdir, log=log, stop=stop)
+    except InterruptedError:
+        raise
+    except Exception as e:
+        # never lose the video over the animation: fall back to the simple still layout
+        logging.exception("Motion graphics failed")
+        log(f"⚠️ The animation could not be drawn ({str(e)[:160]}). Using the simple picture layout instead.")
+        if not done:
+            raise VisualsError("No pictures to build the background from.")
+        items, last = [], done[0]
+        for i, r in enumerate(results):
+            last = r or last
+            if cards_on:
+                try:
+                    items.append(("panel", compose_scene(last, scenes[i], os.path.join(workdir, f"scene_{i + 1}.png"),
+                                                         width, height, palette, i)))
+                    continue
+                except Exception as e2:
+                    logging.warning(f"Scene layout {i + 1} failed: {e2}")
+            items.append(("image", last))
+        build_from_items(items, total_duration, width, height, workdir, out_path, log,
+                         durations=[sh["end"] - sh["start"] for sh in shots],
+                         fade=float(config.get("SCENE_FADE_SECONDS", 0.35)))
+        for item in items:
+            if item[0] == "panel":
+                try:
+                    os.remove(item[1]["overlay"])
+                except OSError:
+                    pass
+    photos = sum(1 for i in range(count) if own[i] and engines.get(i) in photo_sources.SOURCE_NAMES)
+    drawn = len(done) - photos
+    graphics = sum(1 for sc in scenes if sc.get("kind") in motion.GRAPHIC_KINDS)
+    parts = []
+    if photos:
+        parts.append(f"{photos} real photo(s)")
+    if drawn:
+        names = sorted({PICTURE_ENGINE_NAMES.get(v, v) for i, v in engines.items()
+                        if own[i] and v and v not in photo_sources.SOURCE_NAMES})
+        parts.append(f"{drawn} drawn picture(s)" + (f" by {', '.join(names)}" if names else ""))
+    if graphics:
+        parts.append(f"{graphics} animated graphic(s)")
+    return ", ".join(parts) or "animated scenes"
 
 
 # --------------------------------------------------------------------------- entry point
@@ -1314,7 +1784,7 @@ def build_background(mode, config, google_client, topic, script, words, audio_le
             if os.path.exists(out_path):
                 os.remove(out_path)
             return build_background(ILLUSTRATION_MODE, config, google_client, topic, script, words, audio_len,
-                                    output_dir, out_path, log) + " (illustrations; 3D animation unavailable)"
+                                    output_dir, out_path, log, stop=stop) + " (illustrations; 3D animation unavailable)"
     if mode == WEBSITE_MODE:
         urls = [u for u in re.split(r"[\s,]+", config.get("WEBSITE_URLS") or "") if u.strip()]
         urls = urls or find_urls(topic, config.get("VIDEO_DESCRIPTION", ""))
@@ -1360,9 +1830,9 @@ def build_background(mode, config, google_client, topic, script, words, audio_le
         seconds = float(config.get("SECONDS_PER_PICTURE") or 6)
         count = max(2, min(40, int(round(duration / seconds))))
         try:
-            n, engine = build_illustrations(google_client, config, topic, segment_texts(words, script, duration, count),
-                                            duration, width, height, aspect, workdir, out_path, log, output_dir=output_dir)
-            return f"{n} AI illustration(s)" + (f" by {engine}" if engine else "")
+            return build_illustrations(google_client, config, topic, segment_texts(words, script, duration, count),
+                                       duration, width, height, aspect, workdir, out_path, log, output_dir=output_dir,
+                                       script=script, words=words, stop=stop)
         except VisualsError as e:
             log(f"⚠️ AI illustrations unavailable ({e}). Using free photos instead.")
             return build_background(OPENVERSE_MODE, config, google_client, topic, script, words, audio_len,

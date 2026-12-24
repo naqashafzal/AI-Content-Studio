@@ -40,9 +40,8 @@ FORMATS = {
     "Infographic Explainer": {
         "about": "Animated infographic-style explainer videos: 'what if' scenarios, comparisons, how things work, "
                  "history, science, money and world facts. One curious, upbeat narrator; lots of surprising numbers.",
-        "style": "flat 2D vector cartoon in the style of animated infographic explainer videos, simple characters with "
-                 "round heads and expressive faces, bold clean outlines, bright saturated colours, clean shapes, "
-                 "simple backgrounds",
+        "style": "flat 2D vector illustration in the style of animated infographic explainer videos, bold clean "
+                 "outlines, bright saturated colours, clean shapes, simple backgrounds",
         "palette": "#0b1d3a, #11607a, #ffd23f", "cards": True,
         "voice": "Puck", "kids": False, "category": "27", "music": "Upbeat Pulse (built-in).mp3",
     },
@@ -73,8 +72,7 @@ FORMATS = {
     "Fun Facts / Top 10": {
         "about": "Fast list videos: top 10s, fun facts, records, 'things you didn't know'. Countdown structure, "
                  "punchy hook, a surprise at the end.",
-        "style": "bold flat 2D cartoon illustration, dynamic compositions, bright contrasting colours, simple "
-                 "expressive characters",
+        "style": "bold flat 2D cartoon illustration, dynamic compositions, bright contrasting colours",
         "palette": "#7f1d1d, #c2410c, #fde047", "cards": True,
         "voice": "Puck", "kids": False, "category": "24", "music": "Upbeat Pulse (built-in).mp3",
     },
@@ -349,7 +347,7 @@ Return JSON with these keys:
 "tone": how the narrator sounds,
 "narrator_persona": one sentence,
 "visual_style": an art-direction sentence for the illustrator (keep it close to: {fmt['style']}),
-"recurring_character": a short description of one mascot/character who appears in most pictures (or "" if not useful),
+"recurring_character": a short description of one mascot/character for story videos with a storyboard (or "" if not useful),
 "content_pillars": 5 recurring series or themes,
 "title_formula": how video titles are written, with 2 examples,
 "rules_do": 5 rules,
@@ -498,11 +496,31 @@ def clean_script(text):
 
 class ThumbnailArtist:
     @staticmethod
+    def pictures(output_dir):
+        """The video's pictures in the order they appear, checked on-topic ones first (file names in visuals/)."""
+        folder = os.path.join(output_dir, "visuals")
+        if not os.path.isdir(folder):
+            return []
+        try:
+            with open(os.path.join(folder, "scenes.json"), encoding="utf-8") as f:
+                plan = [s for s in json.load(f) if isinstance(s, dict) and s.get("file")
+                        and os.path.exists(os.path.join(folder, s["file"]))]
+            ordered = [s["file"] for s in plan if s.get("on_topic")] + [s["file"] for s in plan if not s.get("on_topic")]
+            if ordered:
+                return ordered
+        except (OSError, ValueError, TypeError):
+            pass
+
+        def number(name):
+            digits = re.sub(r"\D", "", name)
+            return int(digits) if digits else 0
+        return sorted((p for p in os.listdir(folder) if p.startswith("illustration_")), key=number)
+
+    @staticmethod
     def run(output_dir, words, aspect):
         from PIL import Image, ImageDraw, ImageFont, ImageEnhance
-        pics = sorted(p for p in os.listdir(os.path.join(output_dir, "visuals")) if p.startswith("illustration_")) \
-            if os.path.isdir(os.path.join(output_dir, "visuals")) else []
         size = (1280, 720)
+        pics = ThumbnailArtist.pictures(output_dir)
         if pics:
             base = Image.open(os.path.join(output_dir, "visuals", pics[0])).convert("RGB")
             ratio = max(size[0] / base.width, size[1] / base.height)
@@ -657,9 +675,9 @@ def _plan_from_topic(config, ch, ep, plan, topic_override, log):
     seo = SEOWriter.run(config, ch, bible, topic, script)
     fmt = FORMATS[ch["format"]]
     length = LENGTHS[ch["length"]]
+    # Only the look goes to the pictures. The channel's mascot is NOT added: a narrated explainer has no
+    # storyboard, and a mascot in every picture request made the picture AI draw faces instead of the topic.
     style = bible.get("visual_style") or fmt["style"]
-    if bible.get("recurring_character"):
-        style += f". Recurring character: {bible['recurring_character']}"
     return {"topic": topic["topic"], "script": script, "seo": seo, "board": None, "format": ch["format"],
             "aspect": length["aspect"], "seconds_per_picture": length["seconds_per_picture"], "style": style,
             "made_for_kids": bool(bible.get("made_for_kids")) or fmt["kids"], "script_length": ch["length"],
@@ -902,10 +920,12 @@ def _watch_production(eid, job_id, stop):
                 stage = f"Drawing the 3D animation ({drawn * 2.4:.0f} seconds of video ready)"
             elif os.path.exists(os.path.join(folder, "visuals", "cartoon_show.json")):
                 stage = "Building the 3D characters and places"
+            elif glob.glob(os.path.join(folder, "*.part.mp4")):
+                stage = "Animating the scenes"
             elif clips:
                 stage = f"Animating the pictures ({clips} of {max(clips, pictures)})"
             elif pictures:
-                stage = f"Drawing the pictures ({pictures} ready)"
+                stage = f"Finding and checking the pictures ({pictures} ready)"
             elif os.path.exists(os.path.join(folder, "podcast.wav")):
                 stage = "Voice is ready, planning the pictures"
             else:

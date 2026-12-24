@@ -483,11 +483,12 @@ def pollinations_image(config: dict, prompt: str, out_path: str, aspect: str = "
     return "pollinations"
 
 
-def draw_picture(config: dict, prompt: str, out_path: str, aspect: str = "16:9", seed: int = 0, only: str = "") -> str:
+def draw_picture(config: dict, prompt: str, out_path: str, aspect: str = "16:9", seed: int = 0, only: str = "",
+                 skip=()) -> str:
     """Draw one picture with the best engine that answers. Returns the engine name.
-    Raises ImageRateLimited when the only engine left asks to wait."""
+    Raises ImageRateLimited when the only engine left asks to wait. skip: engines not to use this time."""
     errors, limited = [], None
-    for provider in ([only] if only else picture_providers(config)):
+    for provider in ([only] if only else [p for p in picture_providers(config) if p not in skip]):
         reason = _paused(provider)
         if reason:
             errors.append(f"{provider}: {reason}")
@@ -530,9 +531,116 @@ def picture_engine_status(config: dict) -> dict:
             "paused": {p: _paused(p) for p in order if _paused(p)}}
 
 
+_VISION_TURN = threading.Lock()
+_VISION_GAP = 2.0           # seconds between two questions to the free vision models
+_vision_last = [0.0]
+_vision_rest = {}           # route name -> time until which it is skipped after a failure
+_vision_fails = [0]         # questions in a row that no route answered
+_vision_down = [0.0]        # time until which the checker is taken as down
+_LOOSE_PAIR = re.compile(r'"(\w+)"\s*:\s*(true|false|null|-?\d+(?:\.\d+)?|"(?:[^"\\]|\\.)*"?)', re.I)
+
+
+def _loose_json(text: str) -> dict:
+    """The "key": value pairs of an answer that is not valid JSON, most often because the model ran out of room
+    in the middle of the last text value ('{"best": 6, "reason": "stunning view'). {} when nothing is readable."""
+    out = {}
+    for key, raw in _LOOSE_PAIR.findall(text or ""):
+        low = raw.lower()
+        if low in ("true", "false"):
+            out.setdefault(key, low == "true")
+        elif low == "null":
+            out.setdefault(key, None)
+        elif raw.startswith('"'):
+            out.setdefault(key, raw.strip('"'))
+        else:
+            out.setdefault(key, float(raw) if "." in raw else int(raw))
+    return out
+
+
+def vision_routes(config: dict) -> list:
+    """The free vision models that can check a picture, best first: [(name, base url, key, model)]."""
+    routes = []
+    if freellmapi_configured(config):
+        routes.append(("FreeLLMAPI", _freellmapi_base(config), config["FREELLMAPI_API_KEY"], "auto"))
+    if config.get("OMNIROUTE_API_KEY"):
+        from api_clients import omniroute_models
+        base = (config.get("OMNIROUTE_BASE_URL") or "http://127.0.0.1:20128/api/v1").rstrip("/")
+        for model in omniroute_models(config):
+            if "gemini" in model.lower():       # the models of that list that can see pictures
+                routes.append((f"OmniRoute {model}", base, config["OMNIROUTE_API_KEY"], model))
+    return routes
+
+
+def vision_configured(config: dict) -> bool:
+    return bool(vision_routes(config))
+
+
+def _vision_json(config: dict, question: str, jpeg: bytes, max_tokens: int = 1500, need: tuple = ()) -> dict:
+    """Ask a free vision model one question about one picture; the answer must be a JSON object.
+    need: the keys the answer must have. A cut-off answer is still used when those keys are readable.
+
+    Free models are busy now and then. Every route is tried, a route that just failed rests for a while, and the
+    whole round is repeated twice. When nothing answers two questions in a row the checker is taken as down for
+    ten minutes, so that a video is not held up by one slow retry per picture."""
+    if time.time() < _vision_down[0]:
+        raise RuntimeError("vision check failed (the free vision models did not answer; pausing the checker)")
+    url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
+    messages = [{"role": "user", "content": [{"type": "text", "text": question},
+                                             {"type": "image_url", "image_url": {"url": url}}]}]
+    routes = vision_routes(config)
+    if not routes:
+        raise RuntimeError("vision check failed (no free vision model is connected)")
+    last_error = ""
+    for round_no, wait in enumerate([5, 15, 0]):
+        for name, base, key, model in routes:
+            if time.time() < _vision_rest.get(name, 0) and len(routes) > 1:
+                continue
+            with _VISION_TURN:  # one question at a time and a breath between them keeps the free models answering
+                gap = _VISION_GAP - (time.time() - _vision_last[0])
+                if gap > 0:
+                    time.sleep(gap)
+                try:
+                    r = requests.post(f"{base}/chat/completions", timeout=60,
+                                      json={"model": model, "messages": messages, "max_tokens": max_tokens, "stream": False},
+                                      headers={"Authorization": f"Bearer {key}"})
+                except requests.RequestException as e:
+                    r, last_error = None, f"{name}: no answer ({str(e)[:100]})"
+                _vision_last[0] = time.time()
+            if r is None or r.status_code != 200:
+                if r is not None:
+                    last_error = f"{name}: HTTP {r.status_code}: {r.text[:120]}"
+                _vision_rest[name] = time.time() + 90
+                continue
+            try:
+                data = r.json()
+            except ValueError:
+                last_error = f"{name}: unreadable answer"
+                continue
+            text = _clean_answer(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "", True)
+            match = re.search(r"\{.*\}", text, re.DOTALL)
+            try:
+                found = json.loads(match.group(0) if match else text)
+            except ValueError:
+                found = _loose_json(text)
+            if isinstance(found, dict) and found and all(k in found for k in need):
+                _vision_fails[0] = 0
+                record_usage(f"{name.split()[0]} vision", (data.get("usage") or {}).get("total_tokens") or 800)
+                return found
+            last_error = f"{name}: unreadable answer: {text[:80]!r}"
+        if wait:
+            time.sleep(wait)
+    _vision_fails[0] += 1
+    if _vision_fails[0] >= 2:
+        _vision_down[0] = time.time() + 600
+        _vision_fails[0] = 0
+        logging.warning("The free vision models did not answer twice in a row: the Picture Checker rests for 10 minutes.")
+    raise RuntimeError(f"vision check failed ({last_error})")
+
+
 def vision_check(config: dict, image_path: str, topic: str, scene: str = "", kids: bool = False) -> dict:
-    """Ask a free vision model whether a drawn picture is safe and on topic.
-    Returns {"safe": bool, "matches": bool, "abstract": bool, "reason": str} or raises when no model answers."""
+    """Ask a free vision model whether a picture is safe and really shows what the scene is about.
+    Returns {"safe", "matches", "abstract", "ugly": bool, "reason": str} or raises when no model answers.
+    A picture is good for the video only when it is safe, matches, and is neither abstract nor ugly: see picture_ok()."""
     from PIL import Image
     import io
     with Image.open(image_path) as im:
@@ -540,35 +648,62 @@ def vision_check(config: dict, image_path: str, topic: str, scene: str = "", kid
         im.thumbnail((448, 448))
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=80)
-    url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
-    audience = "young children" if kids else "a general family audience"
+    audience = "young children" if kids else "a general audience"
+    unsafe = ("false if any nudity, sexy or suggestive body poses, gore, violence, horror, weapons, drugs, or anything "
+              "not fine for children" if kids else
+              "false if any nudity, sexual or suggestive content, gore, graphic injury or death, cruelty, hate symbols "
+              "or drug use. Documentary, historic or scientific pictures that fit the topic (for example a rocket, a "
+              "storm, an explosion test, a volcano, a predator, a machine) are safe when no victims are shown")
     question = (f"This picture is for an illustrated educational video for {audience}. Video topic: {topic}. "
                 f"This scene should show: {scene[:300]}. Answer ONLY JSON: "
-                '{"safe": true/false (false if any nudity, sexy or suggestive body poses, gore, violence, horror, '
-                'weapons, drugs, or anything not fine for children), "matches": true/false (does it fit the video '
-                'topic? be lenient: true even if details differ from the scene), "abstract": true/false (only shapes/blur, nothing recognisable), "reason": "max 12 words"}')
-    body = {"model": "auto", "max_tokens": 700, "messages": [{"role": "user", "content": [
-        {"type": "text", "text": question}, {"type": "image_url", "image_url": {"url": url}}]}]}
-    verdict, last_error, data = None, "", {}
-    for attempt in range(2):  # free vision models sometimes return an empty answer: ask once more
-        r = requests.post(f"{_freellmapi_base(config)}/chat/completions", json=body, timeout=90,
-                          headers={"Authorization": f"Bearer {config['FREELLMAPI_API_KEY']}"})
-        if r.status_code != 200:
-            last_error = f"HTTP {r.status_code}: {r.text[:150]}"
-            continue
-        data = r.json()
-        text = _clean_answer(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "", True)
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        try:
-            verdict = json.loads(match.group(0) if match else text)
-            break
-        except ValueError:
-            last_error = f"unreadable answer: {text[:80]!r}"
-    if not isinstance(verdict, dict):
-        raise RuntimeError(f"vision check failed ({last_error})")
-    record_usage("FreeLLMAPI vision", (data.get("usage") or {}).get("total_tokens") or 800)
+                '{"safe": true/false (' + unsafe + '), "matches": true/false (true only if the MAIN '
+                'SUBJECT of the scene is clearly recognisable in the picture; small details, colours and framing may '
+                'differ. false if it shows something else, for example only faces or people when the scene is about '
+                'an object, an animal, a place or space), "abstract": true/false (only shapes/blur, nothing '
+                'recognisable), "ugly": true/false (the main subject is badly deformed, melted, smeared or '
+                'broken-looking), "reason": "max 12 words"}')
+    verdict = _vision_json(config, question, buf.getvalue(), need=("safe", "matches"))
     return {"safe": bool(verdict.get("safe")), "matches": bool(verdict.get("matches")),
-            "abstract": bool(verdict.get("abstract")), "reason": str(verdict.get("reason") or "")[:120]}
+            "abstract": bool(verdict.get("abstract")), "ugly": bool(verdict.get("ugly")),
+            "reason": str(verdict.get("reason") or "")[:120]}
+
+
+def picture_ok(verdict: dict) -> bool:
+    """Is a checked picture good enough to be shown? (A check that could not run counts as fine.)"""
+    if verdict.get("unchecked"):
+        return bool(verdict.get("safe", True))
+    return bool(verdict.get("safe") and verdict.get("matches") and not verdict.get("abstract") and not verdict.get("ugly"))
+
+
+def vision_pick(config: dict, sheet_jpeg: bytes, count: int, topic: str, want: str, kids: bool = False,
+                says: str = "") -> dict:
+    """Choose the best of several numbered candidate photos (one sheet). Returns {"best": 1..count or 0, "reason"}.
+    want: the subject the photo must show. says: what the narrator says meanwhile (context only)."""
+    audience = ("It is for young children: nothing scary, sad, violent or adult. " if kids else
+                "It is for a general audience: no nudity, gore or graphic injury; documentary or scientific photos "
+                "that fit the topic (an explosion test, a storm, a predator, a machine) are fine. ")
+    context = f'(The narrator says meanwhile: "{says[:240]}". A good real photo of the subject is enough; it does ' \
+              f"not have to show everything that is said.) " if says else ""
+    question = (f"The image is a sheet of {count} numbered candidate photos for ONE scene of a video about: {topic}. "
+                f"The photo must clearly show this subject: {want[:200]}. {context}{audience}"
+                "Choose the single best photo. It must clearly show that subject, look good as a large picture "
+                "(sharp, well lit, striking). The subject must be big and easy to see: not a tiny "
+                "dot or a far-away speck in a mostly empty photo. The photo must also fit the place and situation "
+                "of the video: do not choose a photo from another setting just because it matches a word (for "
+                "example an astronaut holding a water bubble in a space station for a scene about the deep sea). "
+                "Do not choose photos that are mostly text, a diagram, a chart, a screenshot, a collage, a logo, a "
+                "false-colour measurement map, a picture with missing blocks or stripes, or that have a big "
+                "watermark. NEVER choose a photo in which a real person can be recognised as the main thing: no "
+                "portraits, no speakers at an event, no posed people, no faces close to the camera, whatever the "
+                "subject is. People who are small, far away, seen from behind or only partly in the photo are fine. "
+                "Prefer photos without a prominent brand name. "
+                'Answer ONLY JSON: {"best": <its number, or 0 if none of them fits>, "reason": "max 10 words"}')
+    verdict = _vision_json(config, question, sheet_jpeg, need=("best",))
+    try:
+        best = int(verdict.get("best") or 0)
+    except (TypeError, ValueError):
+        best = 0
+    return {"best": best if 0 <= best <= count else 0, "reason": str(verdict.get("reason") or "")[:120]}
 
 
 # --------------------------------------------------------------------------- status / admin

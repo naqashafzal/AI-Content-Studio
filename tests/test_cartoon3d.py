@@ -195,7 +195,7 @@ def test_3d_failure_falls_back_to_illustrations(tmp_path, monkeypatch):
     def broken(*a, **k):
         raise render.RenderError("no browser on this machine")
     monkeypatch.setattr(cartoon3d, "build_cartoon", broken)
-    monkeypatch.setattr(visuals, "build_illustrations", lambda *a, **k: (calls.append("pictures") or (3, "test engine")))
+    monkeypatch.setattr(visuals, "build_illustrations", lambda *a, **k: (calls.append("pictures") or "3 drawn picture(s) by test engine"))
     out = visuals.build_background(visuals.CARTOON_MODE, {}, None, "topic", "Hello there. This is a test.", [], 12.0,
                                    str(tmp_path), str(tmp_path / "background.mp4"), log=lambda m: calls.append(m))
     assert "pictures" in calls and "3D animation unavailable" in out

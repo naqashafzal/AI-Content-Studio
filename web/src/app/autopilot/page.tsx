@@ -606,7 +606,7 @@ export default function AutopilotPage() {
                             <select className="modern-select mt-1" value={c.visuals || ""} onChange={e => act("visuals", () => post(`/api/autopilot/channels/${c.id}`, { visuals: e.target.value }, "PATCH"))}>
                               <option className="bg-black" value="">Automatic (3D cartoon when the story has characters)</option>
                               <option className="bg-black" value="3d">3D cartoon animation (characters move and talk)</option>
-                              <option className="bg-black" value="pictures">AI illustrations (drawn pictures)</option>
+                              <option className="bg-black" value="pictures">Animated explainer (checked pictures, real photos, moving graphics)</option>
                             </select>
                           </label>
                           <label className="text-xs text-zinc-500">Voice
