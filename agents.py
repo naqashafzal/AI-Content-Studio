@@ -304,7 +304,7 @@ class AgentOrchestrator:
         self.settings = settings or {}
         
     def run(self, topic):
-        safe_topic = re.sub(r'[\\/:*?"<>|]', '', topic)
+        safe_topic = re.sub(r'[\\/:*?"<>|\']', '', topic)
         output_dir = os.path.join("agent_workspace", safe_topic)
         os.makedirs(output_dir, exist_ok=True)
         
@@ -337,7 +337,7 @@ class AgentOrchestrator:
                 pipeline.generate_captions(audio_file, captions_file, self.config.get("PODCAST_LANGUAGE", "English"), style_opts=opts)
                 
                 captioned_video = os.path.join(output_dir, "final_production_captioned.mp4")
-                subs_path = os.path.abspath(captions_file).replace('\\', '/').replace(':', '\\:')
+                subs_path = pipeline.sanitize_ffmpeg_path(captions_file)
                 subprocess.run([
                     "ffmpeg", "-y",
                     "-i", final_video,

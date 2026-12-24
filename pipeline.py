@@ -413,14 +413,13 @@ def write_caption_file(all_word_timestamps, captions_file, aspect: str = "16:9",
         return []
 
 def sanitize_ffmpeg_path(path: str) -> str:
+    """Escape a file path for use inside single quotes in an ffmpeg filter: subtitles='<here>'.
+
+    ffmpeg unescapes twice (filtergraph, then filter options), so an apostrophe from a title
+    such as "Can't" has to close the quotes, be escaped for both passes, and reopen them.
     """
-    Sanitizes a file path for use in an ffmpeg filtergraph, especially for the 'ass' filter on Windows.
-    """
-    path = os.path.normpath(path)
-    path = path.replace('\\', '/')
-    if ':' in path:
-        path = path.replace(':', '\\:', 1)
-    return path
+    path = os.path.abspath(path).replace('\\', '/').replace(':', '\\:')
+    return path.replace("'", "'\\\\\\''")
 
 
 class Pipeline:
@@ -536,7 +535,7 @@ class Pipeline:
         self.word_timestamps_for_images = []
         try:
             logging.info(f"Starting pipeline for topic: '{topic}' from step: '{start_point}'")
-            safe_topic = re.sub(r'[\\/:*?"<>|]', '', topic).strip().replace(" ", "_") or "project"
+            safe_topic = re.sub(r'[\\/:*?"<>|\']', '', topic).strip().replace(" ", "_") or "project"
             output_dir = self._claim_output_dir(safe_topic, start_point)
             os.makedirs(output_dir, exist_ok=True)
             
@@ -1051,7 +1050,7 @@ class Pipeline:
                 if need_captions and os.path.exists(raw_video_file):
                     logging.info("🔤 Burning subtitles into video (second pass)...")
                     # subtitles= filter needs Windows-style escaped path
-                    subs_path = os.path.abspath(captions_file).replace('\\', '/').replace(':', '\\:')
+                    subs_path = sanitize_ffmpeg_path(captions_file)
                     caption_cmd = [
                         "ffmpeg", "-y",
                         "-i", raw_video_file,
