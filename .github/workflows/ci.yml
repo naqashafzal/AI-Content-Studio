@@ -13,6 +13,45 @@ jobs:
       - run: pip install -r requirements.lock
       - run: pip check
       - run: python -m pytest tests/ -q
+  macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: test "$(uname -m)" = arm64
+      - name: Install FFmpeg with subtitle-rendering support
+        run: |
+          brew install ffmpeg-full
+          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+      - name: Verify required FFmpeg subtitle and H.264 features
+        run: |
+          ffmpeg -hide_banner -filters | grep -E '[[:space:]]subtitles[[:space:]]'
+          ffmpeg -hide_banner -encoders | grep -E '[[:space:]]libx264[[:space:]]'
+      - run: python -m pip install -r requirements.lock
+      - run: python -m pip check
+      - run: python -m pytest tests/ -q
+      - name: Smoke test clean local API and sign-in
+        env:
+          STUDIO_API_TOKEN: ci-local-smoke-token
+          STUDIO_SECURE_COOKIES: 'false'
+        run: |
+          export STUDIO_DATA_DIR="$RUNNER_TEMP/studio-smoke"
+          mkdir -p "$STUDIO_DATA_DIR"
+          export STUDIO_CONFIG_FILE="$STUDIO_DATA_DIR/config.json"
+          python -m uvicorn server.main:app --host 127.0.0.1 --port 8008 > "$RUNNER_TEMP/studio-backend.log" 2>&1 &
+          backend=$!
+          trap 'kill "$backend" 2>/dev/null || true; cat "$RUNNER_TEMP/studio-backend.log"' EXIT
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:8008/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8008/health
+          test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8008/api/config)" = 401
+          curl -fsS -c "$RUNNER_TEMP/studio-cookies.txt" -H 'Accept: application/json' --data-urlencode "token=$STUDIO_API_TOKEN" http://127.0.0.1:8008/api/session
+          curl -fsS -b "$RUNNER_TEMP/studio-cookies.txt" http://127.0.0.1:8008/api/config > /dev/null
   frontend:
     runs-on: ubuntu-latest
     defaults:

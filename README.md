@@ -391,7 +391,7 @@ Interactive Swagger docs are live at **`http://localhost:8008/docs`** when runni
 2. **Node.js 22+** &amp; npm
 3. **FFmpeg** installed and on your system PATH:
    * *Windows:* `winget install Gyan.FFmpeg`
-   * *macOS:* `brew install ffmpeg`
+   * *macOS:* `brew install ffmpeg-full`, then `export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"` in the backend shell (full build includes libass for captions).
    * *Ubuntu/Debian:* `sudo apt update && sudo apt install -y ffmpeg`
 4. **AI Model (Pick Free Local or Free Cloud):**
    * **Free Local (Zero Credit Card):** Install [Ollama](https://ollama.com), run `ollama pull qwen2.5:7b`, and toggle **Local-First Cascade** ON in **Settings & APIs**.

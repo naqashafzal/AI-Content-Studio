@@ -96,7 +96,9 @@ sympy==1.14.0
 tabulate==0.10.0
 tenacity==9.1.4
 tiktoken==0.14.0
-torch==2.14.1+cpu
+# macOS wheels use the public version (no +cpu suffix); keep the CPU build elsewhere.
+torch==2.14.1; sys_platform == "darwin"
+torch==2.14.1+cpu; sys_platform != "darwin"
 tqdm==4.70.1
 triton==3.8.0; sys_platform == "linux" and platform_machine == "x86_64"
 typing-inspection==0.4.4
