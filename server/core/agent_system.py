@@ -267,11 +267,16 @@ class ResearchAgent(BaseModularAgent):
 
     def research_topic(self, topic: str, live_grounding: bool = True) -> ResearchLedger:
         self.log(f"Conducting deep grounded research and fact verification on: {topic}...")
-        live_ctx = (
-            fetch_live_research_context(topic)
-            if live_grounding
-            else {"grounded": False, "citations": [], "context_text": ""}
-        )
+        try:
+            live_ctx = (
+                fetch_live_research_context(topic)
+                if live_grounding
+                else {"grounded": False, "citations": [], "context_text": ""}
+            )
+        except Exception as e:
+            self.log(f"Live grounding unavailable for '{topic}', proceeding with model knowledge: {e}")
+            live_ctx = {"grounded": False, "citations": [], "context_text": ""}
+
         grounding_block = (
             f"\nVERIFIED LIVE WEB SOURCES (cite these URLs in source_url whenever used):\n{live_ctx['context_text']}\n"
             if live_ctx.get("grounded")
@@ -292,6 +297,31 @@ Return JSON ONLY matching this schema:
 }}"""
         try:
             data = gateway.generate_json(prompt, system_prompt="You are a meticulous, evidence-based researcher.", task="research")
+            if not isinstance(data, dict):
+                raise ValueError("Research model returned non-object payload")
+            raw_facts = data.get("facts_ledger") or []
+            norm_facts = []
+            for item in raw_facts:
+                if not isinstance(item, dict) or not item.get("claim"):
+                    continue
+                conf = item.get("confidence", 85)
+                try:
+                    conf_val = float(conf)
+                    conf_int = int(round(conf_val * 100)) if 0 < conf_val <= 1.0 else int(round(conf_val))
+                    conf_int = max(1, min(100, conf_int))
+                except Exception:
+                    conf_int = 85
+                norm_facts.append({
+                    "claim": str(item.get("claim")),
+                    "source_reference": str(item.get("source_reference") or "Verified Source"),
+                    "source_url": item.get("source_url") if isinstance(item.get("source_url"), str) and item.get("source_url", "").startswith("http") else None,
+                    "confidence": conf_int,
+                    "is_factual": bool(item.get("is_factual", True)),
+                })
+            data["topic"] = str(data.get("topic") or topic)
+            data["summary"] = str(data.get("summary") or f"Research synthesis for {topic}.")
+            data["key_insights"] = [str(x) for x in (data.get("key_insights") or []) if x]
+            data["facts_ledger"] = norm_facts
             data["grounded_sources"] = live_ctx.get("citations", [])
             return ResearchLedger(**data)
         except Exception as e:
@@ -728,7 +758,41 @@ Return JSON ONLY matching this schema:
 }}"""
         try:
             data = gateway.generate_json(prompt, system_prompt="You are a master cross-platform content strategist.", task="repurpose")
-            return OmnichannelPack(**data)
+            if not isinstance(data, dict):
+                raise ValueError("Repurpose model returned non-object payload")
+
+            def _to_str_list(val) -> List[str]:
+                if isinstance(val, str):
+                    return [line.strip() for line in val.splitlines() if line.strip()]
+                if not isinstance(val, list):
+                    return []
+                out = []
+                for entry in val:
+                    if isinstance(entry, str):
+                        out.append(entry.strip())
+                    elif isinstance(entry, dict):
+                        parts = [str(v).strip() for v in entry.values() if v]
+                        if parts:
+                            out.append(" — ".join(parts))
+                return [x for x in out if x]
+
+            def _to_str(val) -> str:
+                if isinstance(val, list):
+                    return "\n\n".join(str(x).strip() for x in val if x)
+                if isinstance(val, dict):
+                    return "\n".join(f"{k}: {v}" for k, v in val.items() if v)
+                return str(val or "").strip()
+
+            normalized = {
+                "topic": str(data.get("topic") or topic),
+                "youtube_chapters": _to_str_list(data.get("youtube_chapters")) or ["00:00 Hook", "00:15 Core Breakdown", "00:45 Takeaway"],
+                "short_hooks": _to_str_list(data.get("short_hooks")),
+                "x_thread": _to_str_list(data.get("x_thread")),
+                "linkedin_post": _to_str(data.get("linkedin_post")),
+                "newsletter_summary": _to_str(data.get("newsletter_summary")),
+                "instagram_caption": _to_str(data.get("instagram_caption")),
+            }
+            return OmnichannelPack(**normalized)
         except Exception as e:
             self.log(f"Omnichannel repurpose fallback: {e}")
             return OmnichannelPack(

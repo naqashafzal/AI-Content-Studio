@@ -124,8 +124,9 @@ IF ERRORLEVEL 1 (
 echo       Frontend dependencies ready.
 cd ..
 
-:: Local-only HTTP launch; secure cookies remain required for deployed HTTPS.
+:: Local-only HTTP launch; auth opt-out only applies on loopback (127.0.0.1/localhost).
 set STUDIO_SECURE_COOKIES=false
+set STUDIO_AUTH_DISABLED=true
 echo.
 echo The first sign-in uses the private Studio token from data\studio-token.
 echo If STUDIO_API_TOKEN is configured, use that token instead.

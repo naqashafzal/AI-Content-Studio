@@ -125,7 +125,12 @@ def normalize_urdu_and_roman_urdu(text: str) -> str:
     return text
 
 def sanitize_for_tts(text: str) -> str:
-    """Removes emojis, applies Urdu/Roman Urdu phonetics, and normalizes text for TTS processing."""
+    """Removes stage directions, speaker labels, emojis, applies Urdu/Roman Urdu phonetics, and normalizes text for TTS."""
+    # Remove bracketed/parenthetical stage directions like [EXCITED], (leaning in, conspiratorial), **Host:**
+    text = re.sub(r'\[[^\]]*\]', ' ', text)
+    text = re.sub(r'\([^)]*\)', ' ', text)
+    text = re.sub(r'(?m)^\s*(?:[A-Za-z0-9 _-]{1,24})\s*:\s*', '', text)
+    text = re.sub(r'(?m)^\s*#{1,6}\s+.*$', '', text)
     emoji_pattern = re.compile(
         "["
         "\U0001F600-\U0001F64F"  # emoticons
@@ -143,9 +148,10 @@ def sanitize_for_tts(text: str) -> str:
     text = emoji_pattern.sub(r'', text)
     text = unicodedata.normalize("NFKC", text)
     text = normalize_urdu_and_roman_urdu(text)
-    text = text.replace('*', '')
-    text = re.sub(r'[ \t\r\f\v]+', ' ', text).replace('\xa0', ' ').strip()
-    return text.replace('“', '"').replace('”', '"').replace('’', "'").replace('—', '-').replace('–', '-')
+    text = text.replace('*', '').replace('_', ' ')
+    text = re.sub(r'[ \t\r\f\v]+', ' ', text).replace('\xa0', ' ')
+    text = re.sub(r'\n{2,}', '\n', text).strip()
+    return text.replace('“', '"').replace('”', '"').replace('’', "'").replace('—', ', ').replace('–', ', ')
 
 def normalize_audio_loudness(input_audio_path: str, output_audio_path: str, target_i: float = -14.0, target_tp: float = -1.5, target_lra: float = 11.0) -> str:
     """Normalizes audio loudness to EBU R128 / YouTube standard (-14 LUFS, TP -1.5dB) using FFmpeg loudnorm filter."""
@@ -206,83 +212,89 @@ def generate_captions(audio_file, captions_file, language: str, style_opts: dict
 
         if captions_file:
             style_opts = style_opts or {}
+            is_vertical = bool(style_opts.get("is_vertical", True))
+            play_w = 1080 if is_vertical else 1920
+            play_h = 1920 if is_vertical else 1080
+
             subs = pysubs2.SSAFile()
+            subs.info["PlayResX"] = play_w
+            subs.info["PlayResY"] = play_h
+            subs.info["WrapStyle"] = 2
+
             style = pysubs2.SSAStyle(
-                fontname=style_opts.get("fontname", "Arial Black"),
-                fontsize=style_opts.get("fontsize", 46),
-                primarycolor=style_opts.get("primarycolor", pysubs2.Color(255, 255, 0, 0)),
-                outlinecolor=style_opts.get("outlinecolor", pysubs2.Color(0, 0, 0, 0)),
-                backcolor=style_opts.get("backcolor", pysubs2.Color(0, 0, 0, 180)),
-                bold=style_opts.get("bold", True),
-                outline=style_opts.get("outline", 3),
-                shadow=style_opts.get("shadow", 1),
+                fontname=style_opts.get("fontname", "Montserrat ExtraBold" if os.name != "nt" else "Segoe UI Black"),
+                fontsize=style_opts.get("fontsize", 74 if is_vertical else 62),
+                primarycolor=pysubs2.Color(255, 255, 255, 0),
+                outlinecolor=pysubs2.Color(8, 10, 14, 0),
+                backcolor=pysubs2.Color(0, 0, 0, 160),
+                bold=True,
+                outline=style_opts.get("outline", 6),
+                shadow=style_opts.get("shadow", 3),
                 alignment=style_opts.get("alignment", 2),
-                marginv=style_opts.get("marginv", 40),
-                marginl=style_opts.get("marginl", 20),
-                marginr=style_opts.get("marginr", 20),
+                marginv=style_opts.get("marginv", 360 if is_vertical else 110),
+                marginl=style_opts.get("marginl", 90),
+                marginr=style_opts.get("marginr", 90),
             )
             subs.styles["Default"] = style
-            
-            # Hormozi-style Dictionary
-            emojis = {
-                "MONEY": "💰", "CASH": "💰", "DOLLAR": "💰", "REVENUE": "💰", "MILLION": "💰", "BILLION": "💰",
-                "VIRAL": "🔥", "EXPLOSIVE": "🔥", "FIRE": "🔥",
-                "SECRET": "🤫", "HIDDEN": "🤫", "TRUTH": "🤫",
-                "CRAZY": "🤯", "INSANE": "🤯", "MIND": "🤯",
-                "TIME": "⏱️", "FAST": "⏱️", "QUICK": "⏱️",
-                "HACK": "🛠️", "WOW": "😲"
+
+            # Crisp viral Shorts highlight color (ASS uses BGR hex)
+            accent_map = {
+                "Cyan": "F1FC66",
+                "Gold": "24BFFB",
+                "Emerald": "99D334",
+                "White": "FFFFFF",
             }
-            
-            primary = style_opts.get("primarycolor", pysubs2.Color(0, 255, 255, 255))
-            active_color = f"{{\\c&H{primary.b:02X}{primary.g:02X}{primary.r:02X}&}}"
-            inactive_color = "{\\c&HFFFFFF&}"
-            
-            # Group into lines of ~4 words
+            accent_bgr = accent_map.get(str(style_opts.get("accent", "Cyan")), "F1FC66")
+            active_color = f"{{\\c&H{accent_bgr}&\\fscx108\\fscy108}}"
+            inactive_color = "{\\c&HFFFFFF&\\fscx100\\fscy100}"
+
+            # Group into punchy 2-3 word chunks (max ~18 chars) so lines never overflow or cover the frame
             chunks = []
             current_chunk = []
-            for word in all_word_timestamps:
-                raw = word['word'].strip().upper()
-                if not raw: continue
-                current_chunk.append(word)
-                # break chunk if 4 words reached or there is a pause > 0.5s
-                if len(current_chunk) >= 4 or (word['end'] - word['start'] > 0.5):
+            current_chars = 0
+            for idx_w, word in enumerate(all_word_timestamps):
+                raw = word['word'].strip()
+                if not raw:
+                    continue
+                gap = (word['start'] - current_chunk[-1]['end']) if current_chunk else 0.0
+                if current_chunk and (len(current_chunk) >= 3 or current_chars + len(raw) > 18 or gap > 0.45):
                     chunks.append(current_chunk)
                     current_chunk = []
+                    current_chars = 0
+                current_chunk.append(word)
+                current_chars += len(raw) + 1
             if current_chunk:
                 chunks.append(current_chunk)
-                
-            for chunk in chunks:
+
+            for c_idx, chunk in enumerate(chunks):
+                next_chunk_start = chunks[c_idx + 1][0]['start'] if c_idx + 1 < len(chunks) else None
                 for i, active_word in enumerate(chunk):
                     w_start_ms = int(active_word['start'] * 1000)
-                    w_end_ms = int(active_word['end'] * 1000)
-                    
+                    if i + 1 < len(chunk):
+                        w_end_ms = max(w_start_ms + 80, int(chunk[i + 1]['start'] * 1000))
+                    else:
+                        end_sec = active_word['end'] + 0.18
+                        if next_chunk_start is not None:
+                            end_sec = min(end_sec, next_chunk_start)
+                        w_end_ms = max(w_start_ms + 120, int(end_sec * 1000))
+
                     line_parts = []
                     for j, w in enumerate(chunk):
                         raw_text = w['word'].strip().upper()
-                        clean = re.sub(r'[^A-Z]', '', raw_text)
-                        
-                        part = raw_text
-                        if clean in emojis:
-                            part = f"{part} {emojis[clean]}"
-                            
                         if j == i:
-                            # Highlight active word
-                            part = f"{active_color}{part}{{\\r}}"
+                            line_parts.append(f"{active_color}{raw_text}{{\\r}}")
                         else:
-                            # Inactive words are white
-                            part = f"{inactive_color}{part}{{\\r}}"
-                            
-                        line_parts.append(part)
-                        
+                            line_parts.append(f"{inactive_color}{raw_text}{{\\r}}")
+
                     subs.append(pysubs2.SSAEvent(
                         start=pysubs2.make_time(ms=w_start_ms),
                         end=pysubs2.make_time(ms=w_end_ms),
                         text=" ".join(line_parts),
                         style="Default"
                     ))
-                
+
             subs.save(captions_file)
-            logging.info(f"Captions file saved: {captions_file} ({len(subs)} events)")
+            logging.info(f"Captions file saved: {captions_file} ({len(subs)} events, {play_w}x{play_h})")
             
         return all_word_timestamps
     except Exception as e:
@@ -352,19 +364,24 @@ class Pipeline:
         try:
             logging.info(f"Starting pipeline for topic: '{topic}' from step: '{start_point}'")
             safe_topic = re.sub(r'[\\/:*?"<>|]', '', topic).strip().replace(" ", "_") or "project"
+            preset_raw = (self.config.get("QUICK_PRESET") or self.config.get("CONTENT_STYLE") or "studio").strip()
+            if preset_raw.lower() == "custom":
+                preset_raw = self.config.get("CONTENT_STYLE") or "studio"
+            file_prefix = re.sub(r'[^a-z0-9]+', '_', preset_raw.lower()).strip('_') or "studio"
+
             output_dir = os.path.join("workspace", safe_topic)
             os.makedirs(output_dir, exist_ok=True)
             
-            # --- File Paths ---
-            summary_file = os.path.join(output_dir, "summary.txt")
-            script_file = os.path.join(output_dir, "podcast_script.txt")
-            audio_file = os.path.join(output_dir, "podcast.wav")
-            mixed_audio_file = os.path.join(output_dir, "podcast_with_music.mp3")
-            bg_video_file = os.path.join(output_dir, "background.mp4")
+            # --- Preset-Aligned File Paths ---
+            summary_file = os.path.join(output_dir, f"{file_prefix}_research.txt")
+            script_file = os.path.join(output_dir, f"{file_prefix}_script.txt")
+            audio_file = os.path.join(output_dir, f"{file_prefix}_audio.wav")
+            mixed_audio_file = os.path.join(output_dir, f"{file_prefix}_with_music.mp3")
+            bg_video_file = os.path.join(output_dir, f"{file_prefix}_visuals.mp4")
             segment_images_dir = os.path.join(output_dir, "segment_images")
             os.makedirs(segment_images_dir, exist_ok=True)
-            final_video_file = os.path.join(output_dir, "final_podcast_video.mp4")
-            image_file = os.path.join(output_dir, "generated_image.png") # Final thumbnail path
+            final_video_file = os.path.join(output_dir, f"{file_prefix}_final.mp4")
+            image_file = os.path.join(output_dir, f"{file_prefix}_thumbnail.png")
             captions_file = os.path.join(output_dir, "captions.ass")
             
             # --- Prerequisite File Checks ---
@@ -466,10 +483,42 @@ class Pipeline:
                 self.update_status(6, f"☑️ {audio_len:.1f}s", 1.0)
             elif "Audio (TTS)" in steps_to_run:
                 self.update_status(6, "⏳", 0.2)
-                if self.config.get("AUDIO_ENGINE") == "WaveSpeed AI":
-                    self.wavespeed_client.text_to_speech(self.config.get("WAVESPEED_AUDIO_MODEL"), sanitize_for_tts(script), audio_file, voice=self.config.get("VOICE_NAME", "Brian"))
+                clean_script = sanitize_for_tts(script)
+                audio_eng = self.config.get("AUDIO_ENGINE", "Gemini API")
+
+                def _fallback_human_local_tts():
+                    from server.core.local_audio import synthesize_free_tts
+                    lang_name = (self.config.get("PODCAST_LANGUAGE") or "English").lower()
+                    req_voice = self.config.get("VOICE_NAME") or self.config.get("SPEAKER1") or "Charon"
+                    voice_map = {
+                        "urdu": "ur-PK-AsadNeural",
+                        "arabic": "ar-SA-HamedNeural",
+                        "spanish": "es-ES-AlvaroNeural",
+                        "hindi": "hi-IN-MadhurNeural",
+                        "french": "fr-FR-HenriNeural",
+                        "german": "de-DE-ConradNeural",
+                    }
+                    chosen_voice = voice_map.get(lang_name, req_voice)
+                    active_style = self.config.get("QUICK_PRESET") or self.config.get("CONTENT_STYLE") or ""
+                    ok = synthesize_free_tts(clean_script, audio_file, voice=chosen_voice, style=active_style)
+                    if not ok or not os.path.exists(audio_file):
+                        raise RuntimeError("Local human TTS failed to synthesize audio.")
+                    logging.info(f"✅ Synthesized $0 style-acted human audio ({chosen_voice} | {active_style})")
+
+                if any(tok in audio_eng.lower() for tok in ("neural", "kokoro", "edge-tts", "free")):
+                    _fallback_human_local_tts()
+                elif audio_eng == "WaveSpeed AI":
+                    try:
+                        self.wavespeed_client.text_to_speech(self.config.get("WAVESPEED_AUDIO_MODEL"), clean_script, audio_file, voice=self.config.get("VOICE_NAME", "Brian"))
+                    except Exception as tts_err:
+                        logging.warning(f"WaveSpeed TTS failed ({tts_err}) — falling back to $0 Studio Neural HD human voice...")
+                        _fallback_human_local_tts()
                 else:
-                    self.google_client.generate_tts(sanitize_for_tts(script), audio_file, self.config)
+                    try:
+                        self.google_client.generate_tts(clean_script, audio_file, self.config)
+                    except Exception as tts_err:
+                        logging.warning(f"Gemini TTS failed ({tts_err}) — falling back to $0 Studio Neural HD human voice...")
+                        _fallback_human_local_tts()
                 audio_len = self._get_audio_length(audio_file); self.update_status(6, f"✅ {audio_len:.1f}s", 1.0)
             elif os.path.exists(audio_file):
                 audio_len = self._get_audio_length(audio_file); self.update_status(6, f"☑️ {audio_len:.1f}s", 1.0)
@@ -504,7 +553,11 @@ class Pipeline:
                         self.word_timestamps_for_images = generate_captions(
                             audio_file,
                             captions_file if need_captions else None,
-                            whisper_lang
+                            whisper_lang,
+                            style_opts={
+                                "is_vertical": str(self.config.get("VIDEO_ASPECT_RATIO", "16:9")).startswith("9:16"),
+                                "accent": self.config.get("CAPTION_ACCENT", "Cyan"),
+                            },
                         )
                         try:
                             with open(timestamps_file, "w") as f:
@@ -599,60 +652,284 @@ class Pipeline:
                         logging.info(f"Concatenated {len(clip_paths)} clips into {bg_video_file}")
                     elif len(clip_paths) == 1 and clip_paths[0] != bg_video_file:
                         import shutil; shutil.move(clip_paths[0], bg_video_file)
-                    self.update_status(8, f"✅ {len(clip_paths)} clip(s)", 1.0) if clip_paths else self.update_status(8, "❌", 1.0)
-                elif bg_mode == "Stock Video (Pixabay)":
+                    if not clip_paths:
+                        self.update_status(8, "❌", 1.0)
+                        raise RuntimeError(
+                            "AI Video generation failed (check your WaveSpeed AI key/credits or Vertex AI setup). "
+                            "Switch Background Mode to 'AI Images (Cinematic Storyboard)' or 'Stock Media (Videos + Photos)'."
+                        )
+                    self.update_status(8, f"✅ {len(clip_paths)} AI clip(s)", 1.0)
+                elif "ai images" in bg_mode.lower():
                     self.update_status(8, "⏳", 0.2)
-                    # Dynamically calculate clip count: 1 clip per 15 seconds of audio, capped at 40
-                    clip_count = max(1, min(40, int(audio_len / 15))) if audio_len > 0 else 1
-                    clip_paths = []
-                    video_interval = max(1, int(audio_len / clip_count)) if audio_len > 0 else 10
-                    for clip_idx in range(clip_count):
-                        start_t = clip_idx * video_interval
-                        end_t = start_t + video_interval
-                        if self.word_timestamps_for_images:
-                            segment_text = " ".join([w['word'] for w in self.word_timestamps_for_images if start_t <= w['start'] < end_t])
-                            if not segment_text.strip(): segment_text = script[:500]
-                        else:
-                            segment_text = script[:500]
+                    is_vertical = str(self.config.get("VIDEO_ASPECT_RATIO", "16:9")).startswith("9:16")
+                    target_w, target_h = (1080, 1920) if is_vertical else (1920, 1080)
+                    pace_cfg = str(self.config.get("CUT_PACE", "")).lower()
+                    max_beat_sec = 10.0 if ("cinematic" in pace_cfg or "15" in pace_cfg) else (6.0 if ("balanced" in pace_cfg or "9" in pace_cfg) else 4.2)
 
-                        clip_path = bg_video_file.replace(".mp4", f"_clip{clip_idx+1}.mp4") if clip_count > 1 else bg_video_file
+                    # Sentence-locked visual beats from Whisper timestamps
+                    beats = []
+                    if self.word_timestamps_for_images:
+                        cur_words = []
+                        cur_start = 0.0
+                        for w in self.word_timestamps_for_images:
+                            txt = (w.get("word") or "").strip()
+                            if not txt:
+                                continue
+                            if not cur_words:
+                                cur_start = float(w.get("start", 0.0))
+                            cur_words.append(txt)
+                            w_end = float(w.get("end", cur_start + 1.0))
+                            elapsed = w_end - cur_start
+                            if (txt.endswith((".", "!", "?")) and elapsed >= 2.2) or elapsed >= max_beat_sec:
+                                beats.append({"start": cur_start, "end": w_end, "text": " ".join(cur_words)})
+                                cur_words = []
+                        if cur_words:
+                            beats.append({"start": cur_start, "end": max(audio_len, cur_start + 1.5), "text": " ".join(cur_words)})
+                    if not beats:
+                        n_b = max(3, int(audio_len / max_beat_sec) + 1)
+                        for bi in range(n_b):
+                            beats.append({"start": bi * max_beat_sec, "end": min(audio_len, (bi + 1) * max_beat_sec), "text": script[:300]})
+
+                    beats[0]["start"] = 0.0
+                    for bi in range(len(beats) - 1):
+                        beats[bi]["end"] = beats[bi + 1]["start"]
+                    beats[-1]["end"] = max(audio_len, beats[-1]["start"] + 0.8)
+
+                    image_engine = self.config.get("IMAGE_ENGINE", "Gemini Image")
+                    visual_style = self.config.get("VISUAL_STYLE", "Cinematic Documentary")
+                    aspect_str = "9:16" if is_vertical else "16:9"
+                    grade = "eq=contrast=1.06:saturation=1.08,vignette=PI/5"
+                    logging.info(f"🎨 Generating {len(beats)} custom AI Storyboard Images via {image_engine} ({visual_style})...")
+
+                    clip_paths = []
+                    for beat_idx, beat in enumerate(beats):
+                        beat_dur = max(0.8, round(beat["end"] - beat["start"], 3))
+                        clip_path = os.path.join(output_dir, f"ai_beat_{beat_idx+1:03d}.mp4")
+                        img_path = os.path.join(segment_images_dir, f"ai_scene_{beat_idx+1:03d}.png")
                         if os.path.exists(clip_path):
-                            logging.info(f"Skipping Pixabay clip {clip_idx+1}, already exists.")
                             clip_paths.append(clip_path)
                             continue
-                            
-                        raw_clip_path = bg_video_file.replace(".mp4", f"_clip{clip_idx+1}_raw.mp4")
-                        query = self.google_client.generate_search_query(topic, segment_text)
+
+                        prompt = self.google_client.generate_image_prompt_for_segment(
+                            self.config.get("CONTENT_STYLE", "Viral Video"),
+                            topic,
+                            beat["text"],
+                            f"{visual_style}, vertical {aspect_str} cinematic frame, ultra-detailed, zero text or watermarks",
+                        )
                         try:
-                            is_vertical = self.config.get("VIDEO_ASPECT_RATIO", "16:9") == "9:16"
-                            success = self.pixabay_client.download_video(query, raw_clip_path, is_vertical=is_vertical)
-                            if success:
-                                # Normalize video to standard resolution & 24fps so they can be concatenated
-                                vf_scale = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920" if is_vertical else "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080"
-                                subprocess.run([
-                                    "ffmpeg", "-y", "-i", raw_clip_path, 
-                                    "-vf", vf_scale, "-r", "24", 
-                                    "-c:v", "libx264", "-preset", "fast", "-c:a", "copy", 
-                                    clip_path
-                                ], check=True, capture_output=True)
-                                
-                                clip_paths.append(clip_path)
-                                logging.info(f"Pixabay clip {clip_idx+1}/{clip_count} downloaded and normalized.")
-                            else:
-                                logging.error(f"Pixabay clip {clip_idx+1} failed to find footage for '{query}'")
-                        except Exception as e:
-                            logging.error(f"Pixabay clip {clip_idx+1} failed: {e}")
+                            if not os.path.exists(img_path):
+                                if "local" in image_engine.lower() or "dreamshaper" in image_engine.lower():
+                                    from server.core.local_image import generate_local_storyboard_image
+                                    scene_style = self.config.get("QUICK_PRESET") or self.config.get("CONTENT_STYLE") or visual_style
+                                    generate_local_storyboard_image(
+                                        prompt=prompt,
+                                        output_path=img_path,
+                                        aspect_ratio=aspect_str,
+                                        visual_style=scene_style,
+                                        seed=1000 + beat_idx * 37,
+                                    )
+                                elif "fal" in image_engine.lower():
+                                    import requests as _req
+                                    fal_key = self.config.get("FAL_API_KEY", "")
+                                    if not fal_key:
+                                        raise RuntimeError("FAL_API_KEY is not configured in Settings.")
+                                    fal_model = self.config.get("FAL_IMAGE_MODEL", "fal-ai/flux/schnell")
+                                    fr = _req.post(
+                                        f"https://fal.run/{fal_model}",
+                                        headers={"Authorization": f"Key {fal_key}", "Content-Type": "application/json"},
+                                        json={"prompt": prompt, "image_size": "portrait_16_9" if is_vertical else "landscape_16_9"},
+                                        timeout=60,
+                                    )
+                                    fr.raise_for_status()
+                                    furl = (fr.json().get("images") or [{}])[0].get("url")
+                                    if not furl:
+                                        raise RuntimeError("fal.ai returned no image URL.")
+                                    with open(img_path, "wb") as fh:
+                                        fh.write(_req.get(furl, timeout=30).content)
+                                elif "wavespeed" in image_engine.lower():
+                                    self.wavespeed_client.text_to_image(
+                                        self.config.get("WAVESPEED_IMAGE_MODEL", "bytedance/seedream-v5.5"),
+                                        prompt, img_path, aspect_str
+                                    )
+                                else:
+                                    self.google_client.gemini_nanobanana_image(prompt, img_path)
+
+                            frames = max(24, int(round(beat_dur * 24)))
+                            z_expr = "min(zoom+0.0016,1.12)" if beat_idx % 2 == 0 else "if(lte(on,1),1.10,max(1.00,zoom-0.0014))"
+                            scale_w, scale_h = int(target_w * 1.16), int(target_h * 1.16)
+                            vf = (
+                                f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
+                                f"crop={scale_w}:{scale_h},"
+                                f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={target_w}x{target_h}:fps=24,"
+                                f"{grade}"
+                            )
+                            subprocess.run([
+                                "ffmpeg", "-y", "-i", img_path,
+                                "-vf", vf, "-t", f"{beat_dur:.3f}", "-r", "30", "-an",
+                                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p",
+                                clip_path
+                            ], check=True, capture_output=True)
+                            clip_paths.append(clip_path)
+                            logging.info(f"🎨 AI Scene {beat_idx+1}/{len(beats)} rendered ({beat_dur:.2f}s)")
+                        except Exception as img_err:
+                            logging.error(f"AI Scene {beat_idx+1} failed ({image_engine}): {img_err}")
+                            if beat_idx == 0 and not clip_paths:
+                                raise RuntimeError(
+                                    f"AI Image generation failed on {image_engine}: {img_err}. "
+                                    "Check your API key/quota in Settings or switch Background Mode to 'Stock Media (Videos + Photos)'."
+                                )
                         self._check_stop()
-                    
+
                     if len(clip_paths) > 1:
                         concat_txt = bg_video_file.replace(".mp4", "_concat.txt")
-                        with open(concat_txt, "w") as cf:
-                            for cp in clip_paths: cf.write(f"file '{os.path.abspath(cp)}'\n")
+                        with open(concat_txt, "w", encoding="utf-8") as cf:
+                            for cp in clip_paths:
+                                cf.write(f"file '{os.path.abspath(cp).replace(chr(92), '/')}'\n")
                         subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_txt, "-c", "copy", bg_video_file], check=True, capture_output=True)
-                        logging.info(f"Concatenated {len(clip_paths)} Pixabay clips into {bg_video_file}")
-                    elif len(clip_paths) == 1 and clip_paths[0] != bg_video_file:
+                    elif len(clip_paths) == 1:
                         import shutil; shutil.move(clip_paths[0], bg_video_file)
-                    self.update_status(8, f"✅ {len(clip_paths)} clip(s)", 1.0) if clip_paths else self.update_status(8, "❌", 1.0)
+                    if not clip_paths:
+                        self.update_status(8, "❌", 1.0)
+                        raise RuntimeError(f"AI Images ({image_engine}) produced 0 scenes.")
+                    self.update_status(8, f"✅ {len(clip_paths)} AI scenes", 1.0)
+                elif "stock" in bg_mode.lower():
+                    self.update_status(8, "⏳", 0.2)
+                    # Sentence-locked Hybrid Visual Beat Engine (HD Stock Photos with Ken Burns + Short HD Stock Videos)
+                    is_vertical = str(self.config.get("VIDEO_ASPECT_RATIO", "16:9")).startswith("9:16")
+                    target_w, target_h = (1080, 1920) if is_vertical else (1920, 1080)
+                    pace_cfg = str(self.config.get("CUT_PACE", "")).lower()
+                    max_beat_sec = 10.0 if ("cinematic" in pace_cfg or "15" in pace_cfg) else (6.0 if ("balanced" in pace_cfg or "9" in pace_cfg) else 3.6)
+
+                    # Build exact sentence/clause-aligned beats from Whisper word timestamps (ZERO drift!)
+                    beats = []
+                    if self.word_timestamps_for_images:
+                        cur_words = []
+                        cur_start = 0.0
+                        for w in self.word_timestamps_for_images:
+                            txt = (w.get("word") or "").strip()
+                            if not txt:
+                                continue
+                            if not cur_words:
+                                cur_start = float(w.get("start", 0.0))
+                            cur_words.append(txt)
+                            w_end = float(w.get("end", cur_start + 1.0))
+                            elapsed = w_end - cur_start
+                            ends_sentence = txt.endswith((".", "!", "?"))
+                            ends_clause = txt.endswith((",", ";", ":")) and elapsed >= max(2.2, max_beat_sec * 0.65)
+                            if (ends_sentence and elapsed >= 1.8) or ends_clause or elapsed >= max_beat_sec:
+                                beats.append({"start": cur_start, "end": w_end, "text": " ".join(cur_words)})
+                                cur_words = []
+                        if cur_words:
+                            beats.append({"start": cur_start, "end": max(audio_len, cur_start + 1.5), "text": " ".join(cur_words)})
+
+                    if not beats:
+                        step_s = max_beat_sec
+                        n_b = max(2, int(audio_len / step_s) + 1)
+                        for bi in range(n_b):
+                            beats.append({"start": bi * step_s, "end": min(audio_len, (bi + 1) * step_s), "text": script[:300]})
+
+                    # Lock exact contiguous durations so beat N starts on the exact millisecond beat N-1 ends!
+                    beats[0]["start"] = 0.0
+                    for bi in range(len(beats) - 1):
+                        beats[bi]["end"] = beats[bi + 1]["start"]
+                    beats[-1]["end"] = max(audio_len, beats[-1]["start"] + 0.8)
+
+                    logging.info(f"🎬 Planned {len(beats)} sentence-locked visual beats across {audio_len:.1f}s (zero-drift sync)")
+
+                    clip_paths = []
+                    used_urls = set()
+                    grade = (
+                        "eq=contrast=1.08:brightness=-0.04:saturation=1.12,vignette=PI/4"
+                        if is_vertical else
+                        "eq=contrast=1.08:brightness=-0.03:saturation=1.12,vignette=PI/5"
+                    )
+
+                    for beat_idx, beat in enumerate(beats):
+                        beat_dur = max(0.8, round(beat["end"] - beat["start"], 3))
+                        clip_path = os.path.join(output_dir, f"beat_{beat_idx+1:03d}.mp4")
+                        if os.path.exists(clip_path):
+                            clip_paths.append(clip_path)
+                            continue
+
+                        query = self.google_client.generate_search_query(topic, beat["text"])
+                        # Alternate: Photos (2/3 of beats, super-specific + smooth Ken Burns zoom) & Short Videos (every 3rd beat)
+                        prefer_video = (beat_idx % 3 == 0)
+                        rendered = False
+
+                        def _render_photo_beat(q_str: str) -> bool:
+                            raw_img = os.path.join(output_dir, f"beat_{beat_idx+1:03d}_raw.jpg")
+                            ok, used = self.pixabay_client.download_image(q_str, raw_img, is_vertical=is_vertical, exclude_urls=used_urls)
+                            if not ok:
+                                return False
+                            if used:
+                                used_urls.add(used)
+                            frames = max(24, int(round(beat_dur * 24)))
+                            # Alternate subtle zoom-in vs zoom-out Ken Burns motion (1.16x canvas = 10x faster than 2x 4K on CPU!)
+                            if beat_idx % 2 == 0:
+                                z_expr = "min(zoom+0.0016,1.12)"
+                            else:
+                                z_expr = "if(lte(on,1),1.10,max(1.00,zoom-0.0014))"
+                            scale_w = int(target_w * 1.16)
+                            scale_h = int(target_h * 1.16)
+                            vf = (
+                                f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
+                                f"crop={scale_w}:{scale_h},"
+                                f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={target_w}x{target_h}:fps=24,"
+                                f"{grade}"
+                            )
+                            subprocess.run([
+                                "ffmpeg", "-y", "-i", raw_img,
+                                "-vf", vf, "-t", f"{beat_dur:.3f}", "-r", "30", "-an",
+                                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p",
+                                clip_path
+                            ], check=True, capture_output=True)
+                            return True
+
+                        def _render_video_beat(q_str: str) -> bool:
+                            raw_vid = os.path.join(output_dir, f"beat_{beat_idx+1:03d}_raw.mp4")
+                            ok, used = self.pixabay_client.download_video(q_str, raw_vid, is_vertical=is_vertical, exclude_urls=used_urls)
+                            if not ok:
+                                return False
+                            if used:
+                                used_urls.add(used)
+                            vf = (
+                                f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
+                                f"crop={target_w}:{target_h},{grade}"
+                            )
+                            subprocess.run([
+                                "ffmpeg", "-y", "-stream_loop", "-1", "-i", raw_vid,
+                                "-t", f"{beat_dur:.3f}", "-vf", vf, "-r", "30", "-an",
+                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                                clip_path
+                            ], check=True, capture_output=True)
+                            return True
+
+                        try:
+                            if prefer_video:
+                                rendered = _render_video_beat(query) or _render_photo_beat(query)
+                            else:
+                                rendered = _render_photo_beat(query) or _render_video_beat(query)
+                            if not rendered:
+                                # Broader topic fallback so no beat is ever dropped or causes sync drift
+                                fallback_q = " ".join(topic.split()[:2])
+                                rendered = _render_photo_beat(fallback_q) or _render_video_beat(fallback_q)
+                            if rendered:
+                                clip_paths.append(clip_path)
+                                logging.info(f"Beat {beat_idx+1}/{len(beats)} synced ({beat_dur:.2f}s) -> '{query}'")
+                        except Exception as e:
+                            logging.error(f"Beat {beat_idx+1} failed: {e}")
+                        self._check_stop()
+
+                    if len(clip_paths) > 1:
+                        concat_txt = bg_video_file.replace(".mp4", "_concat.txt")
+                        with open(concat_txt, "w", encoding="utf-8") as cf:
+                            for cp in clip_paths:
+                                cf.write(f"file '{os.path.abspath(cp).replace(chr(92), '/')}'\n")
+                        subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_txt, "-c", "copy", bg_video_file], check=True, capture_output=True)
+                        logging.info(f"✅ Stitched {len(clip_paths)} sentence-locked visual beats into {os.path.basename(bg_video_file)}")
+                    elif len(clip_paths) == 1:
+                        import shutil; shutil.move(clip_paths[0], bg_video_file)
+                    self.update_status(8, f"✅ {len(clip_paths)} synced beats", 1.0) if clip_paths else self.update_status(8, "❌", 1.0)
                 else:
                     logging.info(f"BG Mode is '{bg_mode}'. Skipping video generation."); self.update_status(8, "⏭️", 1.0)
             self._check_stop()
@@ -830,10 +1107,10 @@ class Pipeline:
                     logging.info("✅ Subtitles burned in successfully.")
 
                 # --- Brand Assets ---
-                logo_path = self.config.get("SOFTWARE_LOGO_PATH")
-                intro_path = self.config.get("INTRO_VIDEO_PATH")
-                outro_path = self.config.get("OUTRO_VIDEO_PATH")
-                watermark_pos = self.config.get("WATERMARK_POSITION", "Bottom-Right")
+                logo_path = self.config.get("BRAND_LOGO_PATH") or self.config.get("SOFTWARE_LOGO_PATH")
+                intro_path = self.config.get("BRAND_INTRO_PATH") or self.config.get("INTRO_VIDEO_PATH")
+                outro_path = self.config.get("BRAND_OUTRO_PATH") or self.config.get("OUTRO_VIDEO_PATH")
+                watermark_pos = (self.config.get("BRAND_LOGO_POSITION") or self.config.get("WATERMARK_POSITION") or "Bottom-Right").replace(" ", "-")
                 
                 if (logo_path and os.path.exists(logo_path)) or (intro_path and os.path.exists(intro_path)) or (outro_path and os.path.exists(outro_path)):
                     logging.info("Applying Brand Assets...")

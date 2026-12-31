@@ -31,11 +31,13 @@ SENSITIVE_KEYS = {
     "API_AUTH_TOKEN"
 }
 
-# WaveSpeed model ids that earlier versions saved as defaults and that are no longer available.
+# Stale model ids that earlier versions saved as defaults and that have been retired by providers.
 STALE_WAVESPEED_DEFAULTS = {
     "WAVESPEED_IMAGE_MODEL": "black-forest-labs/flux-1.1-pro-ultra",
     "WAVESPEED_VIDEO_MODEL": "wavespeed-ai/ltx-2.3-text-to-video",
     "WAVESPEED_AUDIO_MODEL": "elevenlabs/text-to-speech",
+    "GROQ_MODEL": "llama-3.3-70b-versatile",
+    "ANTHROPIC_MODEL": "claude-3-5-sonnet-20241022",
 }
 
 def mask_secret(value: str) -> str:
@@ -70,10 +72,13 @@ def load_config(masked: bool = False):
 
     default_config = {
         "GEMINI_API_KEY": "",
+        "GEMINI_MODEL": "gemini-flash-latest",
+        "GEMINI_REASONING_MODEL": "gemini-pro-latest",
         "GROQ_API_KEY": "",
-        "GROQ_MODEL": "llama-3.3-70b-versatile",
+        "GROQ_MODEL": "openai/gpt-oss-120b",
         "OPENROUTER_API_KEY": "",
         "ANTHROPIC_API_KEY": "",
+        "ANTHROPIC_MODEL": "claude-sonnet-5-6",
         "TAVILY_API_KEY": "",
         "PEXELS_API_KEY": "",
         "FAL_API_KEY": "",
@@ -91,7 +96,7 @@ def load_config(masked: bool = False):
         "NEWS_API_KEY": "",
         "PIXABAY_API_KEY": "",
         "VIDEO_ENGINE": "WaveSpeed AI",
-        "IMAGE_ENGINE": "Gemini API",
+        "IMAGE_ENGINE": "Local GPU (DreamShaper $0)",
         "TEXT_ENGINE": "Gemini API",
         "OLLAMA_BASE_URL": "http://localhost:11434",
         "OLLAMA_MODEL": "llama3",

@@ -117,3 +117,4 @@ recover_tsx.py
 test_clipper.py
 package-lock.json
 login_videofx.py
+assets/kokoro/

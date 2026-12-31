@@ -42,6 +42,7 @@ class GenerationRequest(BaseModel):
     omnichannel: Optional[bool] = False
     start_point: Optional[str] = "Deep Research"
     content_style: Optional[str] = "Podcast"
+    quick_preset: Optional[str] = "Custom"
     image_count: Optional[int] = 8
     video_count: Optional[int] = 1
     generate_thumbnail: Optional[bool] = False
@@ -49,8 +50,12 @@ class GenerationRequest(BaseModel):
     generate_timestamps: Optional[bool] = False
     generate_snippets: Optional[bool] = False
     script_length: Optional[str] = "Medium (~5 minutes)"
-    audio_engine: Optional[str] = "Gemini API"
+    audio_engine: Optional[str] = "Studio Neural HD (Human $0)"
     video_engine: Optional[str] = "WaveSpeed AI"
+    image_engine: Optional[str] = "Local GPU (DreamShaper $0)"
+    language: Optional[str] = "English"
+    cut_pace: Optional[str] = "Fast Viral (5s)"
+    caption_accent: Optional[str] = "Cyan"
 
 def run_pipeline_task(job_id: str, req: GenerationRequest):
     current_job_id.set(job_id)
@@ -58,6 +63,7 @@ def run_pipeline_task(job_id: str, req: GenerationRequest):
     
     config = load_config()
     config["CONTENT_STYLE"] = req.content_style
+    config["QUICK_PRESET"] = req.quick_preset or req.content_style
     config["VISUAL_STYLE"] = req.style
     if req.voice: 
         config["VOICE_NAME"] = req.voice
@@ -66,6 +72,8 @@ def run_pipeline_task(job_id: str, req: GenerationRequest):
         config["AUDIO_ENGINE"] = req.audio_engine
     if req.video_engine:
         config["VIDEO_ENGINE"] = req.video_engine
+    if req.image_engine:
+        config["IMAGE_ENGINE"] = req.image_engine
     if req.aspect_ratio: config["VIDEO_ASPECT_RATIO"] = req.aspect_ratio
     if req.bg_mode: config["BG_MODE"] = req.bg_mode
     config["ADD_MUSIC"] = req.bg_music
@@ -79,13 +87,42 @@ def run_pipeline_task(job_id: str, req: GenerationRequest):
     config["GENERATE_TIMESTAMPS"] = req.generate_timestamps
     config["GENERATE_SNIPPETS"] = req.generate_snippets
     if req.script_length: config["SCRIPT_LENGTH"] = req.script_length
+    if req.language: config["PODCAST_LANGUAGE"] = req.language
+    if req.cut_pace: config["CUT_PACE"] = req.cut_pace
+    if req.caption_accent: config["CAPTION_ACCENT"] = req.caption_accent
     
     job = _JOBS[job_id]
     stop_event = job["stop_event"]
     
     def update_progress(step_index, status_label, val):
-        update_job(job_id, step=status_label, progress=val)
-        
+        step_name = (
+            pipeline.PIPELINE_STEPS[step_index]
+            if 0 <= step_index < len(pipeline.PIPELINE_STEPS)
+            else f"Step {step_index + 1}"
+        )
+        overall = min(0.99, (step_index + max(0.0, min(1.0, float(val)))) / max(1, len(pipeline.PIPELINE_STEPS)))
+        update_job(job_id, step=f"{step_name} {status_label}".strip(), progress=round(overall, 3))
+
+    import logging
+    class _JobLogHandler(logging.Handler):
+        def __init__(self):
+            super().__init__()
+            self._last_msg = None
+        def emit(self, record):
+            try:
+                if current_job_id.get() == job_id:
+                    msg = self.format(record)
+                    if msg != self._last_msg:
+                        self._last_msg = msg
+                        add_log(job_id, msg)
+            except Exception:
+                pass
+
+    log_handler = _JobLogHandler()
+    log_handler.setFormatter(logging.Formatter("%(message)s"))
+    root_logger = logging.getLogger()
+    root_logger.addHandler(log_handler)
+
     try:
         p = pipeline.Pipeline(config, stop_event, update_progress)
         final_vid = p.run(req.topic, start_point=req.start_point)
@@ -100,6 +137,8 @@ def run_pipeline_task(job_id: str, req: GenerationRequest):
     except Exception as e:
         traceback.print_exc()
         update_job(job_id, status="failed", error=str(e))
+    finally:
+        root_logger.removeHandler(log_handler)
 
 @router.post("/quick")
 def start_quick_generation(req: GenerationRequest):
@@ -171,14 +210,25 @@ def get_generation_history():
             created_at = os.path.getctime(folder_path)
 
             if project_type == "podcast":
-                for candidate in ("final_podcast.mp4", "final_podcast_video.mp4", "master_render.mp4"):
-                    vid = os.path.join(folder_path, candidate)
-                    if os.path.exists(vid):
-                        videos.append({"title": "Full Podcast", "path": vid.replace("\\", "/")})
-                        break
-                script = os.path.join(folder_path, "podcast_script.txt")
-                if os.path.exists(script):
-                    scripts.append(script.replace("\\", "/"))
+                # Detect preset-named finals (*_final.mp4) as well as legacy final_podcast_video.mp4
+                preset_finals = sorted(glob.glob(os.path.join(folder_path, "*_final.mp4")))
+                if preset_finals:
+                    vf = preset_finals[0]
+                    vlabel = os.path.basename(vf).replace("_final.mp4", "").replace("_", " ").title()
+                    videos.append({"title": vlabel, "path": vf.replace("\\", "/")})
+                else:
+                    for candidate in ("final_podcast.mp4", "final_podcast_video.mp4", "master_render.mp4"):
+                        vid = os.path.join(folder_path, candidate)
+                        if os.path.exists(vid):
+                            videos.append({"title": "Full Podcast", "path": vid.replace("\\", "/")})
+                            break
+                preset_scripts = sorted(glob.glob(os.path.join(folder_path, "*_script.txt")))
+                if preset_scripts:
+                    scripts.append(preset_scripts[0].replace("\\", "/"))
+                else:
+                    script = os.path.join(folder_path, "podcast_script.txt")
+                    if os.path.exists(script):
+                        scripts.append(script.replace("\\", "/"))
             elif project_type == "director":
                 for candidate in ("master_render.mp4", "final_director.mp4", "edited_output.mp4"):
                     vid = os.path.join(folder_path, candidate)
@@ -251,6 +301,7 @@ def get_dashboard_stats():
     total_videos = sum(len(p.get("videos", [])) for p in projects)
     completed_jobs = [j for j in jobs if j.get("status") == "completed"]
     active_jobs = [j for j in jobs if j.get("status") in ("running", "processing", "queued")]
+    pending_approvals = [j for j in jobs if j.get("status") == "awaiting_approval"]
 
     # Calculate approximate render hours based on completed jobs & videos
     render_hours = round((total_videos * 3.5 + len(completed_jobs) * 2.0) / 60.0, 1)
@@ -260,17 +311,45 @@ def get_dashboard_stats():
         if cfg.get(k)
     )
 
+    try:
+        health = gateway.test_all_connections()
+        engines_ready = int(health.get("ready_count", configured_keys))
+        engines_total = int(health.get("total_count", 12))
+    except Exception:
+        engines_ready = configured_keys
+        engines_total = 4
+
+    def _resolve_project_title(proj: dict) -> str:
+        for sp in proj.get("scripts", []):
+            if sp.endswith(".json") and os.path.isfile(sp):
+                try:
+                    with open(sp, "r", encoding="utf-8") as sf:
+                        meta = json.load(sf)
+                    if isinstance(meta, dict):
+                        cand = (meta.get("title") or meta.get("topic") or "").strip()
+                        if cand:
+                            return cand
+                except Exception:
+                    pass
+        vids_list = proj.get("videos", [])
+        if vids_list:
+            vtitle = (vids_list[0].get("title") or "").strip()
+            if vtitle and vtitle.lower() not in ("director cut", "full podcast", "full explainer video"):
+                return vtitle
+        return proj["id"].replace("clipper_", "").replace("explainer_", "").replace("director_", "").replace("_", " ").title()
+
     recent_items = []
     for p in projects[:6]:
         vids = p.get("videos", [])
         first_vid = vids[0]["path"] if vids else None
         recent_items.append({
             "id": p["id"],
-            "title": p["id"].replace("clipper_", "").replace("explainer_", "").replace("director_", "").replace("_", " ").title(),
+            "title": _resolve_project_title(p),
             "type": p["type"],
             "created_at": p["created_at"],
             "video_count": len(vids),
-            "video_path": first_vid
+            "video_path": first_vid,
+            "videos": vids,
         })
 
     return {
@@ -278,8 +357,12 @@ def get_dashboard_stats():
         "total_projects": len(projects),
         "render_hours": render_hours,
         "active_jobs": len(active_jobs),
+        "pending_approvals_count": len(pending_approvals),
+        "pending_approvals": pending_approvals[:3],
         "completed_jobs": len(completed_jobs),
         "configured_providers": configured_keys,
+        "engines_ready": engines_ready,
+        "engines_total": engines_total,
         "recent_projects": recent_items,
         "recent_jobs": jobs[:6]
     }

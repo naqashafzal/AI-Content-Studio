@@ -17,11 +17,19 @@ import {
   Zap,
   Cpu,
   Clapperboard,
-  ArrowUpRight
+  ArrowUpRight,
+  Download,
+  AlertCircle,
+  Loader2
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { API_BASE_URL, getMediaUrl } from "@/lib/api";
+
+interface ProjectVideo {
+  title: string;
+  path: string;
+}
 
 interface RecentProject {
   id: string;
@@ -30,6 +38,15 @@ interface RecentProject {
   created_at: number;
   video_count: number;
   video_path?: string | null;
+  videos?: ProjectVideo[];
+}
+
+interface PendingJob {
+  id: string;
+  topic: string;
+  status: string;
+  progress?: number;
+  step?: string;
 }
 
 function getGreeting() {
@@ -60,11 +77,17 @@ export default function Dashboard() {
     total_projects: 0,
     render_hours: 0,
     active_jobs: 0,
+    pending_approvals_count: 0,
     completed_jobs: 0,
     configured_providers: 0,
+    engines_ready: 0,
+    engines_total: 12,
   });
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
-  const [previewVideo, setPreviewVideo] = useState<string | null>(null);
+  const [pendingApprovals, setPendingApprovals] = useState<PendingJob[]>([]);
+  const [previewProject, setPreviewProject] = useState<RecentProject | null>(null);
+  const [previewIndex, setPreviewIndex] = useState(0);
+  const [videoLoading, setVideoLoading] = useState(false);
 
   useEffect(() => {
     apiFetch(`${API_BASE_URL}/api/generate/stats`)
@@ -76,11 +99,17 @@ export default function Dashboard() {
             total_projects: data.total_projects ?? 0,
             render_hours: data.render_hours ?? 0,
             active_jobs: data.active_jobs ?? 0,
+            pending_approvals_count: data.pending_approvals_count ?? 0,
             completed_jobs: data.completed_jobs ?? 0,
             configured_providers: data.configured_providers ?? 0,
+            engines_ready: data.engines_ready ?? data.configured_providers ?? 0,
+            engines_total: data.engines_total ?? 12,
           });
           if (Array.isArray(data.recent_projects)) {
             setRecentProjects(data.recent_projects);
+          }
+          if (Array.isArray(data.pending_approvals)) {
+            setPendingApprovals(data.pending_approvals);
           }
         }
       })
@@ -127,12 +156,26 @@ export default function Dashboard() {
       {/* Telemetry Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         {[
-          { label: "Videos Rendered", value: String(stats.total_generated), icon: Video, trend: `${stats.total_projects} Projects` },
-          { label: "Render Hours", value: String(stats.render_hours), icon: Clock, trend: `${stats.completed_jobs} Completed` },
-          { label: "Active Queue", value: String(stats.active_jobs), icon: TrendingUp, trend: stats.active_jobs > 0 ? "Running" : "Idle" },
-          { label: "AI Engines", value: `${stats.configured_providers}/4`, icon: Cpu, trend: stats.configured_providers > 0 ? "Connected" : "Local / Setup" },
+          { label: "Videos Rendered", value: String(stats.total_generated), icon: Video, trend: `${stats.total_projects} Projects`, href: "/history" },
+          { label: "Render Hours", value: String(stats.render_hours), icon: Clock, trend: `${stats.completed_jobs} Completed`, href: "/history" },
+          {
+            label: "Active Queue",
+            value: String(stats.active_jobs),
+            icon: TrendingUp,
+            trend: stats.pending_approvals_count > 0
+              ? `${stats.pending_approvals_count} Awaiting Approval`
+              : stats.active_jobs > 0 ? "Running" : "Idle",
+            href: "/director",
+          },
+          {
+            label: "AI Engines",
+            value: `${stats.engines_ready}/${stats.engines_total}`,
+            icon: Cpu,
+            trend: stats.engines_ready > 0 ? "Live Health Check" : "Configure APIs",
+            href: "/settings",
+          },
         ].map((stat, i) => (
-          <div key={i} className="glass-card glass-card-hover p-5 flex items-center justify-between">
+          <Link key={i} href={stat.href} className="glass-card glass-card-hover p-5 flex items-center justify-between group">
             <div>
               <span className="text-[11px] font-medium text-zinc-500 block mb-1">
                 {stat.label}
@@ -140,16 +183,40 @@ export default function Dashboard() {
               <div className="text-2xl font-bold font-mono text-white tracking-tight">
                 {stat.value}
               </div>
-              <span className="text-[11px] text-zinc-500 mt-1 block">
+              <span className="text-[11px] text-zinc-500 group-hover:text-zinc-300 transition-colors mt-1 block">
                 {stat.trend}
               </span>
             </div>
-            <div className="p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.07] text-zinc-400">
+            <div className="p-2.5 rounded-lg bg-white/[0.04] border border-white/[0.07] text-zinc-400 group-hover:text-white transition-colors">
               <stat.icon className="h-4 w-4" />
             </div>
-          </div>
+          </Link>
         ))}
       </div>
+
+      {/* Actionable Pending Approvals Banner */}
+      {pendingApprovals.length > 0 && (
+        <div className="rounded-xl bg-amber-500/[0.07] border border-amber-500/25 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <AlertCircle className="h-4 w-4 text-amber-400 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-amber-200 truncate">
+                {pendingApprovals.length} Director {pendingApprovals.length === 1 ? "plan" : "plans"} awaiting your approval:{" "}
+                <span className="text-white font-normal">{pendingApprovals[0].topic.replace(/^plan_/i, "")}</span>
+              </p>
+              <p className="text-[11px] text-amber-300/70">
+                Progress {Math.round((pendingApprovals[0].progress ?? 0) * 100)}% • {pendingApprovals[0].step || "Ready for review"}
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/director"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/30 text-amber-200 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+          >
+            Review Plan <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
 
       {/* Creation Suites Launchpad */}
       <div className="space-y-4">
@@ -276,7 +343,11 @@ export default function Dashboard() {
 
                 {proj.video_path ? (
                   <button
-                    onClick={() => setPreviewVideo(getMediaUrl(proj.video_path!))}
+                    onClick={() => {
+                      setPreviewProject(proj);
+                      setPreviewIndex(0);
+                      setVideoLoading(true);
+                    }}
                     className="w-full py-2 bg-white/5 hover:bg-white/10 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all border border-white/5"
                   >
                     <Play className="h-3.5 w-3.5 fill-white" /> Preview Video
@@ -295,29 +366,96 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Video Modal Preview */}
-      {previewVideo && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in"
-          onClick={() => setPreviewVideo(null)}
-        >
-          <div 
-            className="max-w-4xl w-full bg-[#0c1017] border border-white/10 rounded-2xl overflow-hidden shadow-2xl p-4"
-            onClick={e => e.stopPropagation()}
+      {/* Rich Video Modal Preview */}
+      {previewProject && (() => {
+        const clips: ProjectVideo[] =
+          previewProject.videos && previewProject.videos.length > 0
+            ? previewProject.videos
+            : previewProject.video_path
+              ? [{ title: formatProjectTitle(previewProject.title, previewProject.type), path: previewProject.video_path }]
+              : [];
+        const activeClip = clips[previewIndex] || clips[0];
+        const mediaUrl = activeClip ? getMediaUrl(activeClip.path) : "";
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in"
+            onClick={() => setPreviewProject(null)}
           >
-            <div className="flex justify-between items-center mb-3 px-2">
-              <span className="text-xs font-bold text-white uppercase tracking-wider">Rendered Media Preview</span>
-              <button 
-                onClick={() => setPreviewVideo(null)}
-                className="text-xs text-zinc-400 hover:text-white px-2 py-1 rounded-md bg-white/5"
-              >
-                Close ✕
-              </button>
+            <div
+              className="max-w-4xl w-full bg-[#0c1017] border border-white/10 rounded-2xl overflow-hidden shadow-2xl p-4 space-y-3"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-3 px-1">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest block">
+                    Rendered Media Preview • {previewProject.type}
+                  </span>
+                  <h3 className="text-sm font-bold text-white truncate">
+                    {formatProjectTitle(previewProject.title, previewProject.type)}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {mediaUrl && (
+                    <a
+                      href={mediaUrl}
+                      download
+                      className="inline-flex items-center gap-1.5 text-xs text-zinc-200 hover:text-white px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 transition-colors"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download MP4
+                    </a>
+                  )}
+                  <button
+                    onClick={() => setPreviewProject(null)}
+                    className="text-xs text-zinc-400 hover:text-white px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10"
+                  >
+                    Close ✕
+                  </button>
+                </div>
+              </div>
+
+              {clips.length > 1 && (
+                <div className="flex flex-wrap gap-1.5 px-1">
+                  {clips.map((c, idx) => (
+                    <button
+                      key={c.path}
+                      onClick={() => {
+                        setPreviewIndex(idx);
+                        setVideoLoading(true);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors border ${
+                        idx === previewIndex
+                          ? "bg-white text-black border-white"
+                          : "bg-white/[0.04] text-zinc-400 hover:text-white border-white/10"
+                      }`}
+                    >
+                      Clip {idx + 1}: {c.title.slice(0, 32)}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="relative rounded-xl overflow-hidden bg-black min-h-[280px] flex items-center justify-center">
+                {videoLoading && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/70 z-10 pointer-events-none">
+                    <Loader2 className="h-6 w-6 text-zinc-300 animate-spin" />
+                  </div>
+                )}
+                {mediaUrl && (
+                  <video
+                    key={mediaUrl}
+                    src={mediaUrl}
+                    controls
+                    autoPlay
+                    onLoadedData={() => setVideoLoading(false)}
+                    onError={() => setVideoLoading(false)}
+                    className="w-full rounded-xl max-h-[72vh] bg-black"
+                  />
+                )}
+              </div>
             </div>
-            <video src={previewVideo} controls autoPlay className="w-full rounded-xl max-h-[75vh] bg-black" />
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

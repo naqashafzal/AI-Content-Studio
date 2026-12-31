@@ -33,13 +33,20 @@ from server.core.security import DATA_DIR
 
 # Rough per-1M token pricing (input, output) in USD for transparent studio budgeting
 MODEL_PRICING_USD_PER_1M: Dict[str, tuple[float, float]] = {
+    "gemini-flash-latest": (0.15, 0.60),
+    "gemini-3.8-flash": (0.15, 0.60),
+    "gemini-pro-latest": (1.25, 10.00),
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.0-flash": (0.10, 0.40),
     "gpt-4o": (2.50, 10.00),
     "gpt-4o-mini": (0.15, 0.60),
+    "claude-sonnet-5-6": (3.00, 15.00),
+    "claude-haiku-5-5": (0.80, 4.00),
     "claude-3-5-sonnet-20241022": (3.00, 15.00),
     "claude-3-5-haiku-20241022": (0.80, 4.00),
+    "openai/gpt-oss-120b": (0.0, 0.0),
+    "qwen/qwen3.8-27b": (0.0, 0.0),
     "llama-3.3-70b-versatile": (0.0, 0.0),
     "meta-llama/llama-3.3-70b-instruct": (0.20, 0.60),
     "local": (0.0, 0.0),
@@ -106,7 +113,7 @@ class BaseModelProvider:
 
 
 class GeminiProvider(BaseModelProvider):
-    def __init__(self, api_key: str, model_name: str = "gemini-2.5-flash", reasoning_model: str = "gemini-2.5-pro"):
+    def __init__(self, api_key: str, model_name: str = "gemini-flash-latest", reasoning_model: str = "gemini-pro-latest"):
         super().__init__("Gemini", model_name=model_name)
         self.api_key = api_key
         self.reasoning_model = reasoning_model
@@ -229,7 +236,7 @@ class GeminiProvider(BaseModelProvider):
 
 
 class AnthropicProvider(BaseModelProvider):
-    def __init__(self, api_key: str, model_name: str = "claude-3-5-sonnet-20241022"):
+    def __init__(self, api_key: str, model_name: str = "claude-sonnet-5-6"):
         super().__init__("Anthropic Claude", model_name=model_name)
         self.api_key = api_key
 
@@ -432,18 +439,18 @@ class ModelGateway:
         self.providers: Dict[str, BaseModelProvider] = {
             "gemini": GeminiProvider(
                 gemini_key,
-                model_name=self.config.get("GEMINI_MODEL", "gemini-2.5-flash"),
-                reasoning_model=self.config.get("GEMINI_REASONING_MODEL", "gemini-2.5-pro"),
+                model_name=self.config.get("GEMINI_MODEL", "gemini-flash-latest"),
+                reasoning_model=self.config.get("GEMINI_REASONING_MODEL", "gemini-pro-latest"),
             ),
             "groq": OpenAICompatibleProvider(
                 api_key=groq_key,
                 base_url="https://api.groq.com/openai/v1",
-                model_name=self.config.get("GROQ_MODEL", "llama-3.3-70b-versatile"),
+                model_name=self.config.get("GROQ_MODEL", "openai/gpt-oss-120b"),
                 provider_label="Groq (Free Fast)",
             ),
             "anthropic": AnthropicProvider(
                 anthropic_key,
-                model_name=self.config.get("ANTHROPIC_MODEL", "claude-3-5-sonnet-20241022"),
+                model_name=self.config.get("ANTHROPIC_MODEL", "claude-sonnet-5-6"),
             ),
             "openrouter": OpenAICompatibleProvider(
                 api_key=openrouter_key,
@@ -587,8 +594,8 @@ class ModelGateway:
             {"id": "edge_tts", "name": "Edge-TTS Neural Voice", "tier": "free_local", "ready": edge_tts_ok, "detail": "40+ neural voices ($0)" if edge_tts_ok else "Install edge-tts"},
             {"id": "whisper", "name": "Local Whisper ASR", "tier": "free_local", "ready": faster_whisper_ok or whisper_ok, "detail": "faster-whisper" if faster_whisper_ok else ("openai-whisper" if whisper_ok else "Not installed")},
             {"id": "ffmpeg_gpu", "name": "FFmpeg Encoder", "tier": "free_local", "ready": True, "detail": encoder},
-            {"id": "gemini", "name": "Google Gemini API", "tier": "free_cloud", "ready": bool(cfg.get("GEMINI_API_KEY")), "detail": cfg.get("GEMINI_MODEL", "gemini-2.5-flash") if cfg.get("GEMINI_API_KEY") else "Add free AI Studio key"},
-            {"id": "groq", "name": "Groq Fast LLM", "tier": "free_cloud", "ready": bool(cfg.get("GROQ_API_KEY")), "detail": cfg.get("GROQ_MODEL", "llama-3.3-70b-versatile") if cfg.get("GROQ_API_KEY") else "Add free Groq key"},
+            {"id": "gemini", "name": "Google Gemini API", "tier": "free_cloud", "ready": bool(cfg.get("GEMINI_API_KEY")), "detail": cfg.get("GEMINI_MODEL", "gemini-flash-latest") if cfg.get("GEMINI_API_KEY") else "Add free AI Studio key"},
+            {"id": "groq", "name": "Groq Fast LLM", "tier": "free_cloud", "ready": bool(cfg.get("GROQ_API_KEY")), "detail": cfg.get("GROQ_MODEL", "openai/gpt-oss-120b") if cfg.get("GROQ_API_KEY") else "Add free Groq key"},
             {"id": "pexels", "name": "Pexels Stock HD", "tier": "free_cloud", "ready": bool(cfg.get("PEXELS_API_KEY")), "detail": "Free 1080p/9:16 B-roll" if cfg.get("PEXELS_API_KEY") else "Add free Pexels key"},
             {"id": "pixabay", "name": "Pixabay Stock", "tier": "free_cloud", "ready": bool(cfg.get("PIXABAY_API_KEY")), "detail": "Free stock B-roll" if cfg.get("PIXABAY_API_KEY") else "Add free Pixabay key"},
             {"id": "tavily", "name": "Tavily Deep Search", "tier": "free_cloud", "ready": bool(cfg.get("TAVILY_API_KEY")), "detail": "1,000 free AI searches/mo" if cfg.get("TAVILY_API_KEY") else "Fallback: Free RSS/Wiki/HN"},

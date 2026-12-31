@@ -37,10 +37,12 @@ interface ResearchLedger {
 }
 interface PackagingBundle {
   title_variants: { title: string; angle: string; predicted_ctr_score: number }[];
+  youtube_description?: string;
   pinned_comment: string;
   thumbnail_concepts: { concept_name: string; overlay_text: string; predicted_ctr_score: number; visual_prompt: string; why_it_clicks: string }[];
 }
 interface OmnichannelPack {
+  youtube_chapters?: string[];
   x_thread: string[];
   linkedin_post: string;
   short_hooks: string[];
@@ -73,7 +75,11 @@ type TabId = "trends" | "packaging" | "omnichannel" | "brain" | "telemetry";
 export default function IntelligenceHubPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabId>("trends");
-  const [loading, setLoading] = useState(false);
+  const [scanningTrends, setScanningTrends] = useState(false);
+  const [researching, setResearching] = useState(false);
+  const [loadingPackaging, setLoadingPackaging] = useState(false);
+  const [loadingRepurpose, setLoadingRepurpose] = useState(false);
+  const [savingSnapshot, setSavingSnapshot] = useState(false);
   const [error, setError] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
 
@@ -140,7 +146,7 @@ export default function IntelligenceHubPage() {
   }, []);
 
   const runTrends = async () => {
-    setLoading(true);
+    setScanningTrends(true);
     setError("");
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/intelligence/trends`, {
@@ -150,11 +156,14 @@ export default function IntelligenceHubPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Failed to scan trends");
-      setTrends(data.opportunities || []);
+      const sorted = [...(data.opportunities || [])].sort(
+        (a: TrendOpportunity, b: TrendOpportunity) => (b.opportunity_score || 0) - (a.opportunity_score || 0)
+      );
+      setTrends(sorted);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Trend discovery failed");
     } finally {
-      setLoading(false);
+      setScanningTrends(false);
     }
   };
 
@@ -162,7 +171,7 @@ export default function IntelligenceHubPage() {
     const target = (topicOverride ?? researchTopic).trim();
     if (!target) return;
     setResearchTopic(target);
-    setLoading(true);
+    setResearching(true);
     setError("");
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/intelligence/research`, {
@@ -176,13 +185,13 @@ export default function IntelligenceHubPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Research failed");
     } finally {
-      setLoading(false);
+      setResearching(false);
     }
   };
 
   const runPackaging = async () => {
     if (!pkgTopic.trim()) return;
-    setLoading(true);
+    setLoadingPackaging(true);
     setError("");
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/intelligence/packaging`, {
@@ -197,17 +206,26 @@ export default function IntelligenceHubPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Packaging failed");
-      setPackaging(data);
+      const sortedBundle: PackagingBundle = {
+        ...data,
+        title_variants: [...(data.title_variants || [])].sort(
+          (a, b) => (b.predicted_ctr_score || 0) - (a.predicted_ctr_score || 0)
+        ),
+        thumbnail_concepts: [...(data.thumbnail_concepts || [])].sort(
+          (a, b) => (b.predicted_ctr_score || 0) - (a.predicted_ctr_score || 0)
+        ),
+      };
+      setPackaging(sortedBundle);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Packaging failed");
     } finally {
-      setLoading(false);
+      setLoadingPackaging(false);
     }
   };
 
   const runRepurpose = async () => {
     if (!omniTopic.trim() || !omniScript.trim()) return;
-    setLoading(true);
+    setLoadingRepurpose(true);
     setError("");
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/intelligence/repurpose`, {
@@ -221,13 +239,13 @@ export default function IntelligenceHubPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Omnichannel repurposing failed");
     } finally {
-      setLoading(false);
+      setLoadingRepurpose(false);
     }
   };
 
   const saveSnapshot = async () => {
     if (!snapTitle.trim()) return;
-    setLoading(true);
+    setSavingSnapshot(true);
     setError("");
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/intelligence/brain/snapshot`, {
@@ -250,7 +268,7 @@ export default function IntelligenceHubPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Snapshot save failed");
     } finally {
-      setLoading(false);
+      setSavingSnapshot(false);
     }
   };
 
@@ -357,10 +375,10 @@ export default function IntelligenceHubPage() {
             </div>
             <button
               onClick={runTrends}
-              disabled={loading}
+              disabled={scanningTrends}
               className="w-full py-2.5 rounded-xl bg-[#66fcf1] text-black font-bold text-sm hover:bg-[#45f3e5] transition-all flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              {loading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              {scanningTrends ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               Scan Live Breakout Opportunities
             </button>
 
@@ -375,9 +393,9 @@ export default function IntelligenceHubPage() {
                   </div>
                   <p className="text-xs text-zinc-400">{item.why_it_works}</p>
                   <div className="flex items-center justify-between pt-1">
-                    <div className="flex items-center gap-2 text-[10px] text-zinc-500">
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-500">
                       {item.grounded && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#66fcf1]/15 text-[#66fcf1] font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-[#66fcf1]/15 text-[#66fcf1] font-bold whitespace-nowrap shrink-0">
                           LIVE GROUNDED
                         </span>
                       )}
@@ -430,10 +448,11 @@ export default function IntelligenceHubPage() {
               />
               <button
                 onClick={() => runResearch()}
-                disabled={loading || !researchTopic.trim()}
-                className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs disabled:opacity-50"
+                disabled={researching || !researchTopic.trim()}
+                className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap"
               >
-                Verify
+                {researching ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : null}
+                {researching ? "Verifying..." : "Verify"}
               </button>
             </div>
 
@@ -494,10 +513,10 @@ export default function IntelligenceHubPage() {
           />
           <button
             onClick={runPackaging}
-            disabled={loading || !pkgTopic.trim()}
+            disabled={loadingPackaging || !pkgTopic.trim()}
             className="px-6 py-2.5 rounded-xl bg-[#66fcf1] text-black font-bold text-sm hover:bg-[#45f3e5] disabled:opacity-50"
           >
-            {loading ? "Designing Packaging..." : "Generate A/B Titles & Thumbnail Concepts"}
+            {loadingPackaging ? "Designing Packaging..." : "Generate A/B Titles & Thumbnail Concepts"}
           </button>
 
           {packaging && (
@@ -506,30 +525,62 @@ export default function IntelligenceHubPage() {
                 <h3 className="text-sm font-bold text-white">A/B Title Variants (CTR Ranked)</h3>
                 {(packaging.title_variants || []).map((tv, idx) => (
                   <div key={idx} className="p-3.5 rounded-xl bg-black/40 border border-white/10 flex items-center justify-between gap-3">
-                    <div>
+                    <div className="min-w-0">
                       <div className="text-sm font-bold text-white">{tv.title}</div>
                       <div className="text-[11px] text-zinc-400">Angle: {tv.angle}</div>
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-black">
-                      CTR {tv.predicted_ctr_score}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs font-black">
+                        CTR {tv.predicted_ctr_score}
+                      </span>
+                      <button
+                        onClick={() => copyText(`tv_${idx}`, tv.title)}
+                        className="text-xs text-zinc-400 hover:text-white px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 flex items-center gap-1"
+                      >
+                        <Copy className="h-3 w-3" /> {copiedKey === `tv_${idx}` ? "Copied" : "Copy"}
+                      </button>
+                    </div>
                   </div>
                 ))}
                 <div className="p-3.5 rounded-xl bg-black/30 border border-white/10 text-xs space-y-1.5">
-                  <div className="font-bold text-[#66fcf1]">Pinned Comment Hook</div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#66fcf1]">Pinned Comment Hook</span>
+                    <button onClick={() => copyText("pin", packaging.pinned_comment || "")} className="text-zinc-400 hover:text-white flex items-center gap-1">
+                      <Copy className="h-3 w-3" /> {copiedKey === "pin" ? "Copied" : "Copy"}
+                    </button>
+                  </div>
                   <p className="text-zinc-300">{packaging.pinned_comment}</p>
                 </div>
+                {packaging.youtube_description && (
+                  <div className="p-3.5 rounded-xl bg-black/30 border border-white/10 text-xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[#66fcf1]">YouTube SEO Description</span>
+                      <button onClick={() => copyText("ytdesc", packaging.youtube_description || "")} className="text-zinc-400 hover:text-white flex items-center gap-1">
+                        <Copy className="h-3 w-3" /> {copiedKey === "ytdesc" ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <p className="text-zinc-300 whitespace-pre-line">{packaging.youtube_description}</p>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">
-                <h3 className="text-sm font-bold text-white">Thumbnail Concepts</h3>
+                <h3 className="text-sm font-bold text-white">Thumbnail Concepts (CTR Ranked)</h3>
                 {(packaging.thumbnail_concepts || []).map((tc, idx) => (
                   <div key={idx} className="p-4 rounded-xl bg-black/40 border border-white/10 space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-black text-[#66fcf1] uppercase">{tc.concept_name}</span>
-                      <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[11px] font-bold">
-                        Overlay: &ldquo;{tc.overlay_text}&rdquo; • CTR {tc.predicted_ctr_score}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[11px] font-bold">
+                          Overlay: &ldquo;{tc.overlay_text}&rdquo; • CTR {tc.predicted_ctr_score}
+                        </span>
+                        <button
+                          onClick={() => copyText(`tc_${idx}`, tc.visual_prompt)}
+                          className="text-[11px] text-zinc-400 hover:text-white px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 flex items-center gap-1"
+                        >
+                          <Copy className="h-3 w-3" /> {copiedKey === `tc_${idx}` ? "Copied" : "Copy"}
+                        </button>
+                      </div>
                     </div>
                     <p className="text-xs text-zinc-200">{tc.visual_prompt}</p>
                     <p className="text-[11px] text-zinc-400">Why it clicks: {tc.why_it_clicks}</p>
@@ -559,10 +610,10 @@ export default function IntelligenceHubPage() {
           />
           <button
             onClick={runRepurpose}
-            disabled={loading || !omniTopic.trim() || !omniScript.trim()}
+            disabled={loadingRepurpose || !omniTopic.trim() || !omniScript.trim()}
             className="px-6 py-2.5 rounded-xl bg-[#66fcf1] text-black font-bold text-sm hover:bg-[#45f3e5] disabled:opacity-50"
           >
-            {loading ? "Generating Omnichannel Pack..." : "Generate 1-to-10 Content Pack"}
+            {loadingRepurpose ? "Generating Omnichannel Pack..." : "Generate 1-to-10 Content Pack"}
           </button>
 
           {omniPack && (
@@ -590,17 +641,45 @@ export default function IntelligenceHubPage() {
               </div>
 
               <div className="p-4 rounded-xl bg-black/40 border border-white/10 space-y-2">
-                <span className="text-xs font-bold text-[#66fcf1]">Vertical Short Hooks (3s)</span>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#66fcf1]">Vertical Short Hooks (3s)</span>
+                  <button onClick={() => copyText("hooks", (omniPack.short_hooks || []).join("\n"))} className="text-xs text-zinc-400 hover:text-white flex items-center gap-1">
+                    <Copy className="h-3.5 w-3.5" /> {copiedKey === "hooks" ? "Copied" : "Copy"}
+                  </button>
+                </div>
                 <ul className="list-disc pl-4 space-y-1 text-xs text-zinc-200">
                   {(omniPack.short_hooks || []).map((h: string, i: number) => <li key={i}>{h}</li>)}
                 </ul>
               </div>
 
               <div className="p-4 rounded-xl bg-black/40 border border-white/10 space-y-2">
-                <span className="text-xs font-bold text-[#66fcf1]">Newsletter & IG Caption</span>
-                <p className="text-xs text-zinc-200">{omniPack.newsletter_summary}</p>
-                <p className="text-xs text-zinc-400 pt-1">{omniPack.instagram_caption}</p>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#66fcf1]">Newsletter & IG Caption</span>
+                  <button onClick={() => copyText("news", `${omniPack.newsletter_summary || ""}\n\n${omniPack.instagram_caption || ""}`)} className="text-xs text-zinc-400 hover:text-white flex items-center gap-1">
+                    <Copy className="h-3.5 w-3.5" /> {copiedKey === "news" ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <p className="text-xs text-zinc-200 whitespace-pre-line">{omniPack.newsletter_summary}</p>
+                <p className="text-xs text-zinc-400 pt-1 whitespace-pre-line">{omniPack.instagram_caption}</p>
               </div>
+
+              {omniPack.youtube_chapters && omniPack.youtube_chapters.length > 0 && (
+                <div className="md:col-span-2 p-4 rounded-xl bg-black/40 border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#66fcf1]">YouTube Chapters</span>
+                    <button onClick={() => copyText("chap", (omniPack.youtube_chapters || []).join("\n"))} className="text-xs text-zinc-400 hover:text-white flex items-center gap-1">
+                      <Copy className="h-3.5 w-3.5" /> {copiedKey === "chap" ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {omniPack.youtube_chapters.map((ch: string, i: number) => (
+                      <div key={i} className="text-xs font-mono text-zinc-200 bg-white/[0.03] border border-white/[0.06] rounded-lg px-3 py-1.5">
+                        {ch}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -644,10 +723,10 @@ export default function IntelligenceHubPage() {
             />
             <button
               onClick={saveSnapshot}
-              disabled={loading || !snapTitle.trim()}
+              disabled={savingSnapshot || !snapTitle.trim()}
               className="w-full py-2.5 rounded-xl bg-[#66fcf1] text-black font-bold text-sm hover:bg-[#45f3e5] flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              <Plus className="h-4 w-4" /> Train Channel Brain
+              <Plus className="h-4 w-4" /> {savingSnapshot ? "Training..." : "Train Channel Brain"}
             </button>
           </div>
 

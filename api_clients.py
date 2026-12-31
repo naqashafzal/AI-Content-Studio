@@ -32,12 +32,12 @@ except ImportError:
 
 
 # --- API Constants (As specified by user) ---
-GEMINI_TEXT_MODEL = "gemini-2.5-flash"
-GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+GEMINI_TEXT_MODEL = "gemini-flash-latest"
+GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
 WAVESPEED_POLL_URL = "https://api.wavespeed.ai/api/v3/predictions/{}/result"
 WAVESPEED_BASE_ENDPOINT = "https://api.wavespeed.ai/api/v3/{}"
-VEO_MODEL_ID = "veo-3.0-generate-preview" # For Vertex AI Video
-NANO_BANANA_IMAGE_MODEL = "gemini-2.5-flash-image-preview" # For Vertex AI Image
+VEO_MODEL_ID = "gemini-omni-1.2-flash" # Current Gemini unified video model (standalone veo preview retired)
+NANO_BANANA_IMAGE_MODEL = "gemini-3.1-flash-image" # Current Gemini native image generation model
 
 # --- Style Profiles: Single source of truth for all content styles ---
 STYLE_PROFILES = {
@@ -97,11 +97,46 @@ STYLE_PROFILES = {
         "image": "High-end commercial product photography. Razor-sharp focus, infinite white or sleek dark backgrounds, dramatic edge lighting, emphasizing premium build quality and luxury.",
         "research": "Determine the core buyer psychology, specific pain points, and the ultimate unique value proposition (UVP) that destroys competitors.",
     },
+    "Tech News Short": {
+        "script": "Solo tech journalist delivering a punchy, high-retention 45-second breaking tech breakdown. Open with a shocking concrete fact, explain what changed, prove it with real numbers, and close with a sharp takeaway. Single narrator only, never a dialogue.",
+        "tts": "(Crisp, energetic, authoritative modern tech creator voice with tight pacing)",
+        "video": "Modern Apple-keynote and documentary tech cinematography. Clean dark workspaces, macro silicon wafers, glowing code screens, server racks, sleek laptops, shallow depth of field.",
+        "image": "Ultra-sharp editorial tech photography, dramatic rim lighting, sleek dark glass and metallic accents, realistic lens bokeh.",
+        "research": "Find concrete breaking numbers, company names, benchmarks, and why developers or consumers care right now.",
+    },
+    "Scary Story": {
+        "script": "Solo narrator telling a gripping, atmospheric true-creepypasta or psychological thriller story with eerie sensory details and a chilling twist. Single narrator only.",
+        "tts": "(Low, suspenseful, intimate storytelling voice with deliberate tension)",
+        "video": "Atmospheric A24 horror cinematography, misty dark woods, flickering streetlights, dim hallways, moody shadows.",
+        "image": "Moody cinematic horror still, deep shadows, volumetric fog, subtle film grain, unsettling realism.",
+        "research": "Find eerie real-world details, unsettling coincidences, and atmospheric settings.",
+    },
+    "Motivation / Hustle": {
+        "script": "Solo high-impact narrator delivering a raw, contrarian mindset shift backed by real grit and concrete action. Short punchy sentences. Single narrator only.",
+        "tts": "(Deep, grounded, passionate mentor voice with conviction and rhythm)",
+        "video": "Cinematic sunrise cityscapes, lone athletes training at dawn, focused founders working late, dramatic golden-hour lighting.",
+        "image": "High-contrast cinematic editorial portrait and urban sunrise photography, warm gold and deep shadow tones.",
+        "research": "Find real-world discipline stories, turnaround stats, and actionable mindset frameworks.",
+    },
+    "Historical Deep Dive": {
+        "script": "Solo documentary historian narrating a pivotal, lesser-known turning point in history with vivid sensory detail and modern relevance. Single narrator only.",
+        "tts": "(Authoritative, resonant documentary narrator with measured cinematic cadence)",
+        "video": "Museum-grade historical documentary footage, ancient stone architecture, weathered maps, dramatic overcast skies.",
+        "image": "Painterly historical realism, rich chiaroscuro lighting, museum-quality archival texture.",
+        "research": "Find verified dates, primary figures, hidden rivalries, and lasting historical consequences.",
+    },
+    "Product Promo": {
+        "script": "Solo commercial narrator presenting a crisp problem-solution-proof-CTA product showcase with Apple-grade clarity. Single narrator only.",
+        "tts": "(Polished, confident commercial narrator with warm modern clarity)",
+        "video": "Sleek studio product macro shots, smooth orbital camera moves, minimalist dark and bright studio lighting.",
+        "image": "Studio commercial product photography, razor-sharp focus, clean specular highlights, luxury minimalist framing.",
+        "research": "Identify the exact customer pain point, standout product features, and measurable benefit.",
+    },
 }
 
 def get_style_profile(content_style: str) -> dict:
-    """Returns the style profile for the given content style, falling back to Podcast."""
-    return STYLE_PROFILES.get(content_style, STYLE_PROFILES["Podcast"])
+    """Returns the style profile for the given content style, falling back to Documentary."""
+    return STYLE_PROFILES.get(content_style, STYLE_PROFILES["Documentary"])
 
 
 
@@ -235,18 +270,64 @@ class GoogleClient:
             except Exception as e:
                 raise RuntimeError(f"WaveSpeed text generation failed: {e}")
                     
-        else: # Gemini API
-            if not hasattr(self, 'text_model'): raise RuntimeError("Gemini API key not configured properly.")
-            kwargs = {}
-            if as_json: kwargs["generation_config"] = {"response_mime_type": "application/json"}
-            response = self.text_model.generate_content(prompt, **kwargs)
-            return response.text
+        else: # Gemini API (with automatic instant failover to Groq Free / ModelGateway on 429/503)
+            def _call_groq_fallback(reason: str) -> str:
+                groq_key = self.config.get("GROQ_API_KEY")
+                if not groq_key:
+                    raise RuntimeError(reason)
+                groq_model = self.config.get("GROQ_MODEL", "openai/gpt-oss-120b")
+                if groq_model == "llama-3.3-70b-versatile":
+                    groq_model = "openai/gpt-oss-120b"
+                logging.warning(f"⚡ Gemini unavailable ({reason}) — failing over to Groq Free ({groq_model})...")
+                candidates = [groq_model] + [m for m in ("openai/gpt-oss-120b", "qwen/qwen3.8-27b") if m != groq_model]
+                last_err = None
+                for cand in candidates:
+                    try:
+                        g_payload = {
+                            "model": cand,
+                            "messages": [{"role": "user", "content": prompt + ("\n\nRespond ONLY with valid JSON." if as_json else "")}],
+                        }
+                        if as_json:
+                            g_payload["response_format"] = {"type": "json_object"}
+                        gr = requests.post(
+                            "https://api.groq.com/openai/v1/chat/completions",
+                            headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                            json=g_payload,
+                            timeout=60,
+                        )
+                        gr.raise_for_status()
+                        return gr.json()["choices"][0]["message"]["content"]
+                    except Exception as ge:
+                        last_err = ge
+                raise RuntimeError(f"Groq failover failed across {candidates}: {last_err}")
+
+            if not hasattr(self, 'text_model'):
+                return _call_groq_fallback("Gemini key not configured")
+            try:
+                kwargs = {}
+                if as_json: kwargs["generation_config"] = {"response_mime_type": "application/json"}
+                response = self.text_model.generate_content(prompt, **kwargs)
+                return response.text
+            except Exception as gem_err:
+                if self.config.get("GROQ_API_KEY"):
+                    return _call_groq_fallback(str(gem_err)[:140])
+                raise
 
     @handle_api_errors
     def deep_research(self, topic: str, language: str, news_client: NewsApiClient) -> str:
-        logging.info(f"Conducting advanced deep research for '{topic}'...")
+        logging.info(f"Conducting live trending deep research for '{topic}'...")
         external_data = news_client.get_news(topic)
-        
+        # Always pull free live trending headlines (Google News RSS + Wikipedia + HackerNews)
+        live_trends_block = ""
+        try:
+            from server.core.web_grounding import fetch_live_research_context
+            live_ctx = fetch_live_research_context(topic)
+            if live_ctx.get("grounded") and live_ctx.get("context_text"):
+                live_trends_block = f"\n\n--- LIVE TRENDING WEB SOURCES ---\n{live_ctx['context_text']}\n"
+                logging.info(f"Grounded research with {len(live_ctx.get('citations', []))} live trending sources.")
+        except Exception as e:
+            logging.debug(f"Live web grounding skipped: {e}")
+
         language_instruction = ""
         if language and language.lower() == 'urdu':
             language_instruction = "All output text must be written in Roman Urdu."
@@ -254,13 +335,16 @@ class GoogleClient:
             language_instruction = f"All output text must be written in {language}."
 
         engine = self.config.get("TEXT_ENGINE", "Gemini API")
+        preset = self.config.get("QUICK_PRESET") or self.config.get("CONTENT_STYLE", "Documentary")
         
         prompt = (
-            f"You are a research analyst. Create a single, comprehensive summary on the topic '{topic}'. "
-            f"Use Google Search to find key sub-topics, entities, and controversies. "
-            f"Also, incorporate these recent news headlines if relevant:\n{external_data}\n"
-            "Your summary must cover the topic's background, why it is trending, key facts, primary controversies, and future outlook. "
-            f"Be factual, dense, and coherent. {language_instruction}"
+            f"You are an investigative producer researching a trending '{preset}' story on: '{topic}'. "
+            f"Focus on what is TRENDING RIGHT NOW — real breakthroughs, concrete numbers, surprising facts, and stakes.\n"
+            f"{live_trends_block}{external_data}\n"
+            "Write a dense, factual, up-to-the-minute research brief covering: "
+            "1) The biggest hook/breakthrough happening now, 2) Concrete numbers/names/proof, "
+            "3) The surprising twist or controversy, and 4) What happens next. "
+            f"No fluff. {language_instruction}"
         )
         
         if engine == "Gemini API":
@@ -274,7 +358,10 @@ class GoogleClient:
                 summary = response_json.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text")
                 if not summary: raise ValueError("No text content found in Gemini research.")
                 return summary
-            except requests.exceptions.HTTPError:
+            except requests.exceptions.HTTPError as http_err:
+                if self.config.get("GROQ_API_KEY"):
+                    logging.warning(f"⚡ Gemini Search Research returned HTTP {http_err.response.status_code if http_err.response is not None else '?'} — failing over to Groq Free...")
+                    return self._generate_text(prompt)
                 raise # Let the @handle_api_errors wrapper manage retries
             except Exception as e:
                 logging.error(f"Failed during Research: {e}")
@@ -354,7 +441,9 @@ class GoogleClient:
             else: language_instruction = f"The entire script must be in {language}."
 
         word_limits = {
-            "Micro (< 1 minute)": "STRICTLY under 130 words in total (around 45 seconds of speech)",
+            "Micro (< 1 minute)": "STRICTLY under 125 words in total (around 45 seconds of speech)",
+            "Short (~1 min)": "STRICTLY under 135 words in total (around 50 seconds of speech)",
+            "Short (~1 minute)": "STRICTLY under 135 words in total (around 50 seconds of speech)",
             "Short (~2 minutes)": "STRICTLY between 250 to 300 words in total (around 2 minutes of speech)",
             "Medium (~5 minutes)": "STRICTLY between 700 to 800 words in total (around 5 minutes of speech)",
             "Long (~10 minutes)": "STRICTLY between 1400 to 1500 words in total (around 10 minutes of speech)"
@@ -404,32 +493,76 @@ You are an expert scriptwriter. Create an engaging dual-host podcast script.
 Generate the complete script now.
 """
         else:
-            logging.info(f"Generating SINGLE-SPEAKER script for '{content_style}' mode.")
+            preset_name = config.get("QUICK_PRESET") or content_style
+            logging.info(f"Generating FILM-DIRECTOR script for '{preset_name}' ({content_style})...")
             narrator_persona = config.get("HOST_PERSONA", "")
 
-            prompt = f"""
-You are an expert scriptwriter specializing in '{content_style}' content. Create an immersive, authentic script.
+            director_blueprints = {
+                "Tech News Short": (
+                    "BEAT 1 (0-3s HOOK): Open with a shocking concrete fact, dollar figure, or bold shift in the first 7 words. "
+                    "BEAT 2 (CATCH): Explain what just changed and why big tech is reacting. "
+                    "BEAT 3 (PROOF): Drop 1-2 real numbers, names, or benchmarks from the research. "
+                    "BEAT 4 (PAYOFF): End with a razor-sharp takeaway that makes viewers replay or comment."
+                ),
+                "Scary Story": (
+                    "BEAT 1 (0-3s HOOK): Drop the viewer straight into an eerie, vivid moment with sensory tension. "
+                    "BEAT 2 (ESCALATION): Build creeping dread with short, suspenseful beats and concrete details. "
+                    "BEAT 3 (TWIST): Reveal the chilling truth no one saw coming. "
+                    "BEAT 4 (LINGER): End on a haunting final line that sticks in the viewer's head."
+                ),
+                "Motivation / Hustle": (
+                    "BEAT 1 (0-3s HOOK): Open with a bold contrarian truth that calls out a common excuse. "
+                    "BEAT 2 (MIRROR): Describe the exact struggle in raw, relatable human terms. "
+                    "BEAT 3 (REFRAME): Deliver the decisive mindset shift with a real example. "
+                    "BEAT 4 (CHARGE): Close with a short, unforgettable call to action."
+                ),
+                "Historical Deep Dive": (
+                    "BEAT 1 (0-3s HOOK): Place the viewer inside a pivotal split-second of history. "
+                    "BEAT 2 (STAKES): Reveal the hidden rivalry, danger, or secret behind the event. "
+                    "BEAT 3 (TURNING POINT): Show the unexpected decision that changed everything. "
+                    "BEAT 4 (LEGACY): Connect it sharply to why it still shapes our world today."
+                ),
+                "Product Promo": (
+                    "BEAT 1 (0-3s HOOK): Call out the exact frustration costing viewers time or money. "
+                    "BEAT 2 (REVEAL): Introduce the solution cleanly with vivid visual clarity. "
+                    "BEAT 3 (PROOF): Highlight 2-3 standout benefits in punchy rhythm. "
+                    "BEAT 4 (CTA): Close with a confident, natural next step."
+                ),
+            }
+            blueprint = director_blueprints.get(
+                preset_name,
+                "BEAT 1 (0-3s HOOK): Instant curiosity gap or bold claim. "
+                "BEAT 2 (SETUP): Clear stakes and context. "
+                "BEAT 3 (TWIST/PROOF): Concrete facts and vivid examples. "
+                "BEAT 4 (PAYOFF): Memorable closing insight."
+            )
 
-**CONTENT STYLE:** {content_style}
-**STYLE INSTRUCTION:** {script_instruction}
+            prompt = f"""
+You are an award-winning filmmaker and viral documentary scriptwriter crafting a '{preset_name}' ({content_style}) narration.
+
 **TOPIC:** {topic}
+**STYLE DIRECTION:** {script_instruction}
 **NARRATOR PERSONA:** {narrator_persona}
 
-**SCRIPT REQUIREMENTS:**
-- This is a single-voice narration. Write ONLY the narration — no speaker labels.
-- VOCAL TONE: The overall vocal style should be: {tts_instruction}. Add brief, varied acting notes in parentheses occasionally (e.g., (Chuckles), (Serious tone)).
-- Example: (Enthusiastically) The story begins...
+**FILM-DIRECTOR NARRATIVE STRUCTURE:**
+{blueprint}
+
+**STRICT SPOKEN-WORD RULES (CRITICAL):**
+- Write as a SINGLE solo narrator speaking directly to the viewer — NEVER write a two-person conversation, back-and-forth banter, or Q&A dialogue.
+- Write ONLY the exact words to be spoken aloud.
+- NEVER write stage directions, parenthetical cues like (Fast-paced) or (Whispering), brackets like [HOOK], speaker labels, or markdown headings.
+- Never open with clichés like "Hey guys", "Welcome back", or "In today's fast-paced world".
+- Use short, vivid, conversational sentences (8 to 14 words each) so every sentence pairs naturally with a fresh visual cut.
+- Anchor claims in real facts, names, and numbers from the research below.
 - {language_instruction}
 - {length_instruction}
 - {story_arc_prompt}
 
-**STRUCTURE:** Hook → Introduction → Main Body → Conclusion
-
-**RESEARCH:**
+**TRENDING RESEARCH BRIEF:**
 ```
 {research}
 ```
-Generate the complete script now, ensuring all vocal directions match the '{content_style}' style.
+Write the pure spoken narration script now:
 """
 
         return self._generate_text(prompt)
@@ -682,15 +815,19 @@ Generate the final video prompt now.
 
     @handle_api_errors
     def generate_search_query(self, topic: str, script_segment: str) -> str:
-        """Generates a short 1-3 word search query for fetching stock video (e.g. from Pixabay)."""
-        prompt = f"""
-        Topic: {topic}
-        Script Segment: {script_segment}
-        
-        Extract the most visually prominent subject from this script segment into a short, 1 to 3 word keyword search query suitable for a stock video database like Pixabay. 
-        Only output the keywords, no punctuation or explanation.
-        """
-        return self._generate_text(prompt).strip().replace('"', '')
+        """Generates a literal 2-3 word cinematography search query (avoiding ambiguous stock words)."""
+        prompt = f"""You are a film editor choosing stock B-roll for a video about "{topic}".
+Spoken line: "{script_segment[:260]}"
+
+Return ONLY a concrete 2-3 word visual search query describing a LITERAL physical scene/object to film.
+STRICT RULES:
+- NEVER use ambiguous/abstract words that stock sites misinterpret (NEVER write "agent", "cloud", "chip", "virus", "bug", "python", "java", "model", "network").
+- Instead write literal visual scenes: e.g. "developer laptop dark", "microchip circuit macro", "modern server room", "futuristic neon city", "person typing code", "robotic hand metal".
+- Output ONLY 2-3 lowercase words, no quotes, no punctuation."""
+        raw = (self._generate_text(prompt) or "").strip().lower()
+        clean = re.sub(r'[^a-z0-9\s]', '', raw).strip()
+        words = clean.split()[:3]
+        return " ".join(words) if words else "futuristic technology dark"
 
 
     @handle_api_errors
@@ -817,51 +954,89 @@ class WaveSpeedClient:
         self._poll_and_download(req_id, output_path, timeout=600)
 
 class PixabayClient:
-    """Client for fetching stock footage (B-Roll) from Pixabay."""
+    """Client for fetching deduplicated HD stock videos & stock photos from Pixabay."""
     def __init__(self, api_key):
         self.api_key = api_key
         
-    def download_video(self, query: str, output_path: str, is_vertical: bool = False) -> bool:
-        """Searches Pixabay for a video matching the query and downloads it."""
+    def download_video(self, query: str, output_path: str, is_vertical: bool = False, exclude_urls=None):
+        """Searches Pixabay for a unique video matching query and downloads it. Returns (ok, url)."""
         if not self.api_key:
-            logging.warning("Pixabay API key not provided. Skipping stock footage search.")
-            return False
-            
-        logging.info(f"Searching Pixabay for video: '{query}'")
+            logging.warning("Pixabay API key not provided. Skipping stock video search.")
+            return False, None
+        exclude = exclude_urls if exclude_urls is not None else set()
+        logging.info(f"Searching Pixabay video: '{query}'")
         try:
             orientation = "vertical" if is_vertical else "horizontal"
-            url = f"https://pixabay.com/api/videos/?key={self.api_key}&q={requests.utils.quote(query)}&per_page=3&safesearch=true&orientation={orientation}"
+            url = f"https://pixabay.com/api/videos/?key={self.api_key}&q={requests.utils.quote(query)}&per_page=10&safesearch=true&orientation={orientation}"
             resp = requests.get(url, timeout=15)
             resp.raise_for_status()
-            data = resp.json()
-            
-            if data.get("totalHits", 0) == 0 or not data.get("hits"):
-                logging.warning(f"No Pixabay videos found for query '{query}'.")
-                return False
-                
-            # Get highest quality MP4 link from the first hit
-            first_hit = data["hits"][0]
-            videos = first_hit.get("videos", {})
-            
-            # Prefer large, then medium, then small
+            hits = resp.json().get("hits") or []
+            if not hits:
+                # Retry without strict orientation filter so we still get relevant footage
+                url2 = f"https://pixabay.com/api/videos/?key={self.api_key}&q={requests.utils.quote(query)}&per_page=10&safesearch=true"
+                resp2 = requests.get(url2, timeout=15)
+                if resp2.ok:
+                    hits = resp2.json().get("hits") or []
+            if not hits:
+                return False, None
+
             video_url = None
-            for size in ["large", "medium", "small"]:
-                if size in videos and videos[size].get("url"):
-                    video_url = videos[size]["url"]
+            for hit in hits:
+                videos = hit.get("videos", {})
+                cand = None
+                for size in ["large", "medium", "small"]:
+                    if size in videos and videos[size].get("url"):
+                        cand = videos[size]["url"]
+                        break
+                if cand and cand not in exclude:
+                    video_url = cand
                     break
-                    
             if not video_url:
-                return False
-                
-            logging.info(f"Downloading Pixabay video from: {video_url}")
+                return False, None
+
             vid_resp = requests.get(video_url, timeout=30)
             vid_resp.raise_for_status()
-            
             with open(output_path, "wb") as f:
                 f.write(vid_resp.content)
-            logging.info(f"Successfully downloaded Pixabay B-roll to {output_path}")
-            return True
-            
+            return True, video_url
         except Exception as e:
             logging.error(f"Failed to fetch Pixabay video for '{query}': {e}")
-            return False
+            return False, None
+
+    def download_image(self, query: str, output_path: str, is_vertical: bool = False, exclude_urls=None):
+        """Searches Pixabay for a unique HD stock photo matching query and downloads it. Returns (ok, url)."""
+        if not self.api_key:
+            return False, None
+        exclude = exclude_urls if exclude_urls is not None else set()
+        logging.info(f"Searching Pixabay HD photo: '{query}'")
+        try:
+            orientation = "vertical" if is_vertical else "horizontal"
+            url = f"https://pixabay.com/api/?key={self.api_key}&q={requests.utils.quote(query)}&image_type=photo&per_page=12&safesearch=true&orientation={orientation}"
+            resp = requests.get(url, timeout=15)
+            resp.raise_for_status()
+            hits = resp.json().get("hits") or []
+            if not hits:
+                url2 = f"https://pixabay.com/api/?key={self.api_key}&q={requests.utils.quote(query)}&image_type=photo&per_page=12&safesearch=true"
+                resp2 = requests.get(url2, timeout=15)
+                if resp2.ok:
+                    hits = resp2.json().get("hits") or []
+            if not hits:
+                return False, None
+
+            img_url = None
+            for hit in hits:
+                cand = hit.get("largeImageURL") or hit.get("webformatURL")
+                if cand and cand not in exclude:
+                    img_url = cand
+                    break
+            if not img_url:
+                return False, None
+
+            img_resp = requests.get(img_url, timeout=25)
+            img_resp.raise_for_status()
+            with open(output_path, "wb") as f:
+                f.write(img_resp.content)
+            return True, img_url
+        except Exception as e:
+            logging.error(f"Failed to fetch Pixabay photo for '{query}': {e}")
+            return False, None
