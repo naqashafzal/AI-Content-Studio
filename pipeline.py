@@ -741,10 +741,10 @@ class Pipeline:
                         if need_captions and self.word_timestamps_for_images:
                             plain_words = bool(board or self.config.get("KIDS_SAFE")
                                                or "Illustration" in str(self.config.get("BG_MODE", ""))
-                                               or "3D Cartoon" in str(self.config.get("BG_MODE", "")))
+                                               or "D Cartoon" in str(self.config.get("BG_MODE", "")))
                             caption_opts = {"emojis": False} if plain_words else {}
                             tall = str(self.config.get("VIDEO_ASPECT_RATIO", "16:9")).startswith("9:16")
-                            if tall and "3D Cartoon" in str(self.config.get("BG_MODE", "")):
+                            if tall and "D Cartoon" in str(self.config.get("BG_MODE", "")):
                                 # vertical 3D cartoon: the words sit on the ground under the characters, not on them
                                 caption_opts.update(marginv=350)
                             if tall and "Illustration" in str(self.config.get("BG_MODE", "")) and not self.config.get("COMPACT_CAPTIONS"):
@@ -755,7 +755,7 @@ class Pipeline:
                                                caption_opts or None,
                                                # 3D cartoon: small words, so they do not cover the characters
                                                compact=bool(self.config.get("COMPACT_CAPTIONS")
-                                                            or "3D Cartoon" in str(self.config.get("BG_MODE", ""))))
+                                                            or "D Cartoon" in str(self.config.get("BG_MODE", ""))))
                         try:
                             with open(timestamps_file, "w") as f:
                                 json.dump(self.word_timestamps_for_images, f)

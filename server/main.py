@@ -111,6 +111,21 @@ def logout():
     response.delete_cookie(COOKIE_NAME)
     return response
 
+import logging as _logging
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    """An error nobody planned for: say what happened in plain words instead of a bare 'Internal Server Error'."""
+    from server.core.autopilot import YouTubeAuthError
+    if isinstance(exc, YouTubeAuthError):
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+    _logging.getLogger("uvicorn.error").error("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    reason = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else type(exc).__name__
+    return JSONResponse(status_code=500, content={
+        "detail": f"The server could not finish this step ({reason}). Nothing was lost; please try again in a minute."})
+
+
 # Include routers
 app.include_router(generation.router, prefix="/api/generate", tags=["Generation"])
 app.include_router(clipper.router, prefix="/api/clipper", tags=["Clipper"])

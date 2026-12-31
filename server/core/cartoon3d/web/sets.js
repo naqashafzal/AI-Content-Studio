@@ -1,5 +1,5 @@
 // Places where a scene happens: sky, light, ground, plants, buildings, weather and moving background props.
-import { THREE, clamp, lerp, smooth, hash, rng, colour, shade, mat, G, mesh, group, ball, canvasTexture } from './util.js';
+import { THREE, clamp, lerp, smooth, hash, rng, colour, shade, mat, G, mesh, group, ball, canvasTexture, lit, outline, far } from './util.js';
 
 const TIMES = {
   morning: { top: '#4da8ff', mid: '#a9d8ff', low: '#eef6ff', sun: '#fff1d6', sunI: 2.5, hemiSky: '#e6f3ff', hemiGround: '#c2dc9c', hemiI: 1.25, sunDir: [5, 7, 7], stars: 0 },
@@ -66,10 +66,11 @@ function instanced(parent, geo, material, list, shadow = true) {
   });
   im.castShadow = shadow; im.receiveShadow = true;
   im.frustumCulled = false;
+  if (shadow) outline(im);                 // (2D look) solid things get their dark line
   parent.add(im);
   return im;
 }
-const WHITE = () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75 });
+const WHITE = () => lit({ color: '#ffffff', roughness: 0.75 });
 
 export function buildSet(spec, opts = {}) {
   const name = resolveSet(spec.set), cfg = { ...SETS[name] }, R = rng((spec.seed || 1) * 7919 + name.length);
@@ -109,25 +110,25 @@ export function buildSet(spec, opts = {}) {
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
-    sky.renderOrder = -10; g.add(sky);
+    sky.renderOrder = -10; g.add(far(sky));
     look.fog = cfg.float ? look.mid : look.low;
     if (look.stars > 0) {
       const n = 700, p = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { const a = R() * 6.28, b = Math.asin(R() * 0.95 + 0.04); p.set([Math.cos(a) * Math.cos(b) * 130, Math.sin(b) * 130, Math.sin(a) * Math.cos(b) * 130], i * 3); }
       const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(p, 3));
-      g.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.55 + 0.45 * look.stars })));
+      g.add(far(new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.55 + 0.45 * look.stars }))));
     }
     // sun or moon
     if (name !== 'underwater' && !stormy && !(rainy && time !== 'night')) {
       const night = time === 'night' || time === 'space';
       const d = new THREE.Vector3(night ? -0.35 : (time === 'sunset' ? -0.55 : 0.45), time === 'sunset' ? 0.16 : 0.5, -1).normalize().multiplyScalar(118);
-      if (name === 'space') { ball('#3f8cff', 9, [d.x, d.y + 8, d.z], { to: g, m: { basic: true }, shadow: false }); ball('#57c26a', [4.5, 3.5, 1], [d.x - 2, d.y + 9, d.z + 8.2], { to: g, m: { basic: true }, shadow: false }); }
+      if (name === 'space') { far(ball('#3f8cff', 9, [d.x, d.y + 8, d.z], { to: g, m: { basic: true }, shadow: false })); far(ball('#57c26a', [4.5, 3.5, 1], [d.x - 2, d.y + 9, d.z + 8.2], { to: g, m: { basic: true }, shadow: false })); }
       else {
         const disc = new THREE.Mesh(G.sphere, new THREE.MeshBasicMaterial({ color: night ? '#f6f3d8' : (time === 'sunset' ? '#ffd9a0' : '#fff7c7'), fog: false }));
-        disc.scale.setScalar(night ? 4.5 : 5.5); disc.position.copy(d); g.add(disc);
+        disc.scale.setScalar(night ? 4.5 : 5.5); disc.position.copy(d); g.add(far(disc));
         const halo = new THREE.Mesh(G.sphere, new THREE.MeshBasicMaterial({ color: night ? '#b9c6ff' : '#fff2b0', transparent: true, opacity: 0.22, fog: false, depthWrite: false }));
-        halo.scale.setScalar(night ? 6.5 : 8.5); halo.position.copy(d); g.add(halo);
-        if (night) { const bite = new THREE.Mesh(G.sphere, new THREE.MeshBasicMaterial({ color: look.mid, fog: false })); bite.scale.setScalar(3.9); bite.position.copy(d).add(new THREE.Vector3(2.0, 1.1, 1)); g.add(bite); }
+        halo.scale.setScalar(night ? 6.5 : 8.5); halo.position.copy(d); g.add(far(halo));
+        if (night) { const bite = new THREE.Mesh(G.sphere, new THREE.MeshBasicMaterial({ color: look.mid, fog: false })); bite.scale.setScalar(3.9); bite.position.copy(d).add(new THREE.Vector3(2.0, 1.1, 1)); g.add(far(bite)); }
       }
     }
   }
@@ -190,7 +191,7 @@ export function buildSet(spec, opts = {}) {
     for (let i = 0; i < (cfg.debris || 0); i++) { const x = rr(-14, 14), z = rr(-14, 3); if (Math.hypot(x, z) < 5.6) continue; const b = mesh(G.box, mat(['#a8733f', '#c9a36b', '#d9534f', '#f2e6d0'][i % 4]), { to: g, s: [rr(0.5, 1.1), 0.22, rr(0.4, 0.7)], p: [x, -0.2, z], r: [0, R() * 3, 0], shadow: false }); const ph = R() * 6; updates.push((t) => { b.position.y = -0.2 + 0.06 * Math.sin(t * 1.4 + ph); b.rotation.z = 0.08 * Math.sin(t * 1.1 + ph); b.position.x = x + 0.25 * Math.sin(t * 0.3 + ph); }); }
 
     instanced(g, G.cylLo, WHITE(), B.trunk); instanced(g, G.sphereLo, WHITE(), B.leaf); instanced(g, G.cone, WHITE(), B.cone);
-    const rk = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, flatShading: true });
+    const rk = lit({ color: '#ffffff', roughness: 0.9, flatShading: true });
     instanced(g, G.rock, rk, B.rock); instanced(g, G.cylLo, WHITE(), B.stem, false); instanced(g, G.sphereLo, WHITE(), B.bloom, false);
     instanced(g, G.cone4, WHITE(), B.tuft, false); instanced(g, G.box, WHITE(), B.box);
     scenery(g, env, updates, has, R, name, cfg);
@@ -204,6 +205,7 @@ export function buildSet(spec, opts = {}) {
       const c = group({ to: g }), x0 = rr(-70, 70), y = rr(15, 30), z = rr(-85, -32), k = rr(1.6, 3.4), sp = rr(0.25, 0.7);
       const m = new THREE.MeshBasicMaterial({ color: cloudCol, fog: false, transparent: true, opacity: 0.93 });
       for (let j = 0; j < 5; j++) { const b = new THREE.Mesh(G.sphereLo, m); b.scale.set(rr(1.6, 2.6) * k, rr(0.9, 1.3) * k, rr(1.2, 1.8) * k); b.position.set((j - 2) * 1.5 * k, rr(-0.3, 0.5) * k, rr(-0.5, 0.5)); c.add(b); }
+      far(c);
       updates.push((t) => { c.position.set(((x0 + t * sp + 90) % 180) - 90, y, z); });
     }
     if (has(/butterfl/) || ['meadow', 'garden', 'forest', 'park'].includes(name)) {
@@ -257,7 +259,7 @@ export function buildSet(spec, opts = {}) {
 function water(g, env, updates, level, shoreZ, col) {
   const geo = new THREE.PlaneGeometry(240, shoreZ === null ? 240 : 150, 60, shoreZ === null ? 60 : 38);
   geo.rotateX(-Math.PI / 2);
-  const w = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: col, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.9, flatShading: true }));
+  const w = new THREE.Mesh(geo, lit({ color: col, roughness: 0.18, metalness: 0.05, transparent: true, opacity: 0.9, flatShading: true }));
   w.position.set(0, level, shoreZ === null ? 0 : shoreZ - 75); w.receiveShadow = true; g.add(w);
   const pos = geo.attributes.position, base = Float32Array.from(pos.array);
   updates.push((t) => { for (let i = 0; i < pos.count; i++) { const x = base[i * 3], z = base[i * 3 + 2]; pos.setY(i, 0.09 * Math.sin(x * 0.45 + t * 1.3) + 0.07 * Math.sin(z * 0.6 + t * 1.7 + x * 0.2)); } pos.needsUpdate = true; geo.computeVertexNormals(); });
@@ -279,9 +281,9 @@ function buildings(g, R, night) {
   const cols = ['#d7dee8', '#f1d9c0', '#c9d6f0', '#e8e2d0', '#bfd5cf', '#f0c9c9'];
   for (let i = 0; i < 16; i++) {
     const w = 3 + R() * 2.5, h = 6 + R() * 13, x = -44 + i * 5.8 + R() * 1.5, z = -11 - R() * 6;
-    const m = new THREE.MeshStandardMaterial({ color: cols[i % cols.length], map: tex(i % 3, night), roughness: 0.8 });
+    const m = lit({ color: cols[i % cols.length], map: tex(i % 3, night), roughness: 0.8 });
     if (night) { m.emissive = new THREE.Color('#ffd98a'); m.emissiveMap = m.map; m.emissiveIntensity = 0.35; }
-    const b = new THREE.Mesh(G.box, m); b.scale.set(w, h, w); b.position.set(x, h / 2, z); b.castShadow = true; b.receiveShadow = true; g.add(b);
+    const b = new THREE.Mesh(G.box, m); b.scale.set(w, h, w); b.position.set(x, h / 2, z); b.castShadow = true; b.receiveShadow = true; outline(b); g.add(b);
   }
 }
 

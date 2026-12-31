@@ -479,6 +479,7 @@ function VideoCard({ item, chosen, busy, youtubeConnected, onToggle, onPlay, onD
   const main = item.videos[0];
   const uploading = item.upload_state.startsWith("working");
   const uploadFailed = item.upload_state.startsWith("failed");
+  const uploadWaiting = item.upload_state.startsWith("waiting") && item.youtube.length === 0;
   const small = "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border flex items-center gap-1.5 transition-colors disabled:opacity-50";
   const quiet = `${small} bg-white/5 border-white/10 text-zinc-200 hover:bg-white/10 hover:text-white`;
 
@@ -544,6 +545,7 @@ function VideoCard({ item, chosen, busy, youtubeConnected, onToggle, onPlay, onD
         {item.note && item.status !== "needs_you" && item.status !== "ready" && <p className="text-xs text-zinc-400">{item.note}</p>}
         {item.status === "needs_you" && <p className="text-xs text-amber-200/90">{item.note}</p>}
         {uploading && <p className="text-xs text-sky-200 flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" /> {item.upload_state.replace(/^working:\s*/, "")}</p>}
+        {uploadWaiting && <p className="text-xs text-amber-200">In the upload queue: {item.upload_state.replace(/^waiting:\s*/, "")}</p>}
         {uploadFailed && <p className="text-xs text-rose-200">Last upload did not work: {item.upload_state.replace(/^failed:\s*/, "")}</p>}
 
         {/* Extra files of the same project: the Short, or the clips */}

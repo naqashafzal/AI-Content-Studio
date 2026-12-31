@@ -65,6 +65,7 @@ class GenerationRequest(BaseModel):
     speech_rate: Optional[str] = ""          # Edge TTS speed, e.g. "-15%" (slower) or "+10%"
     storyboard: Optional[dict] = None        # Script Director result: scenes, spoken lines, characters
     compact_captions: Optional[bool] = False # smaller subtitles for full-screen story pictures
+    end_sign: Optional[str] = ""             # 3D / 2D cartoon: closing words shown at the end of a film ("The End")
 
 # What the video maker is doing, in words a person can read, and how much of the whole job each step is
 # (making the pictures and the final video take most of the time).
@@ -149,6 +150,7 @@ def run_pipeline_task(job_id: str, req: GenerationRequest):
     if isinstance(req.storyboard, dict) and req.storyboard.get("scenes"):
         config["STORYBOARD"] = req.storyboard
     config["COMPACT_CAPTIONS"] = bool(req.compact_captions)
+    config["CARTOON_END_SIGN"] = (req.end_sign or "").strip()[:40]
     
     job = _JOBS[job_id]
     stop_event = job["stop_event"]

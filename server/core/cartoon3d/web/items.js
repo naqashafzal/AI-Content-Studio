@@ -42,14 +42,20 @@ export function makeItem(spec) {
     case 'balloon': { ball(c, [0.34, 0.42, 0.34], [0, 0.1, 0], { to: g, m: { rough: 0.2 } }); mesh(G.cone, mat(c), { to: g, s: [0.05, 0.07, 0.05], p: [0, -0.34, 0] }); mesh(G.cylLo, mat('#ffffff'), { to: g, s: [0.006, 0.7, 0.006], p: [0, -0.72, 0], shadow: false }); return { group: g, w: 0.8, h: 1.0, spin: false }; }
     case 'apple': { ball(spec.color ? c : '#e63946', [0.36, 0.34, 0.36], [0, 0, 0], { to: g, m: { rough: 0.3 } }); mesh(G.cylLo, mat('#6b4a2b'), { to: g, s: [0.02, 0.16, 0.02], p: [0, 0.38, 0] }); ball('#5cc24a', [0.12, 0.03, 0.07], [0.1, 0.42, 0], { to: g, r: [0, 0, 0.4] }); return { group: g, w: 0.85, h: 0.9, spin: true }; }
   }
-  // a picture card: big emoji, optional word under it
-  const emoji = spec.emoji || '⭐', label = String(spec.label || '').slice(0, 22), border = spec.color ? `#${c.getHexString()}` : '#ffb020';
-  const tex = canvasTexture(`card|${emoji}|${label}|${border}`, 512, 640, (x, w, h) => {
+  // a picture card: big emoji (or a big number or word), optional word under it
+  const big = String(spec.text || '').trim().slice(0, 16), emoji = big ? '' : (spec.emoji || '⭐');
+  const label = String(spec.label || '').slice(0, 22), border = spec.color ? `#${c.getHexString()}` : '#ffb020';
+  const tex = canvasTexture(`card|${emoji}|${big}|${label}|${border}`, 512, 640, (x, w, h) => {
     x.clearRect(0, 0, w, h);
     roundRect(x, 10, 10, w - 20, h - 20, 56); x.fillStyle = border; x.fill();
     roundRect(x, 34, 34, w - 68, h - 68, 38); x.fillStyle = '#ffffff'; x.fill();
     x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.font = `${label ? 290 : 340}px ${EMOJI_FONT}`; x.fillText(emoji, w / 2, label ? h * 0.42 : h * 0.52);
+    if (big) {                              // the number fills the card: on two rows when it has two long parts
+      const parts = big.split(/\s+/), rows = parts.length > 1 && big.length > 7 ? [parts.slice(0, Math.ceil(parts.length / 2)).join(' '), parts.slice(Math.ceil(parts.length / 2)).join(' ')] : [big];
+      const mid = label ? h * 0.42 : h * 0.5;
+      x.fillStyle = border === '#ffb020' ? '#e8590c' : border;
+      rows.forEach((row, i) => { const s = fitText(x, row, w - 110, rows.length > 1 ? 150 : 230); x.fillText(row, w / 2, mid + (i - (rows.length - 1) / 2) * Math.min(160, s * 1.15)); });
+    } else { x.font = `${label ? 290 : 340}px ${EMOJI_FONT}`; x.fillText(emoji, w / 2, label ? h * 0.42 : h * 0.52); }
     if (label) { x.fillStyle = '#1f2937'; fitText(x, label, w - 110, 96); x.fillText(label, w / 2, h * 0.83); }
   });
   const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true });

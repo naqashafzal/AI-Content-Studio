@@ -127,7 +127,8 @@ def inspect_video(video_path, script="", aspect="16:9", expect_captions=True, sc
     except (OSError, ValueError):
         pass
     if isinstance(cartoon, dict):
-        facts["animation"] = (f"3D cartoon, {cartoon.get('characters', 0)} character(s), {cartoon.get('scenes', 0)} scene(s), "
+        look = "2D cartoon" if cartoon.get("style") == "toon" else "3D cartoon"
+        facts["animation"] = (f"{look}, {cartoon.get('characters', 0)} character(s), {cartoon.get('scenes', 0)} scene(s), "
                               f"{cartoon.get('shots', 0)} camera shots")
         if not cartoon.get("shots") or not cartoon.get("characters"):
             issues.append("The 3D animation has no characters or no camera shots.")

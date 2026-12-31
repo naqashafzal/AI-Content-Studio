@@ -231,8 +231,10 @@ def tool_make_short(args):
     upload = bool(args.get("upload"))
     if upload and ep.get("short_youtube_id"):
         return {"error": "This Short is already on YouTube.", "short_youtube_url": ep.get("short_youtube_url", "")}
-    if upload and not ap.youtube_credentials((ap.get_channel(ep["channel_id"]) or {}).get("id")):
-        return {"error": "YouTube is not connected. Connect a YouTube account on the Autopilot page first."}
+    if upload:
+        ok, problem = ap.youtube_ready((ap.get_channel(ep["channel_id"]) or {}).get("id"))
+        if not ok:
+            return {"error": problem}
     try:
         ap.start_background(ep["id"], "upload" if upload else "short", "short")
     except RuntimeError as e:

@@ -151,6 +151,11 @@ def youtube_callback(request: Request, code: str = "", state: str = "", error: s
         token_entry.expires_at = credentials.expiry
         token_entry.updated_at = datetime.utcnow()
         db.commit()
+        try:  # videos that waited for this sign-in are uploaded now
+            from server.core.autopilot import youtube_reconnected
+            youtube_reconnected(platform)
+        except Exception:
+            logging.exception("Could not restart the waiting uploads")
         channel_info = None
         try:
             from googleapiclient.discovery import build

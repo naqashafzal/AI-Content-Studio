@@ -163,11 +163,12 @@ def guess_character(ch):
     look = str(ch.get("look") or "")
     low = re.sub(r"[^a-z\- ]", " ", look.lower())
     words = low.split()
-    kind = first_kind(low) or resolve_kind(str(ch.get("name") or ""))
+    given = resolve_kind(str(ch.get("kind") or ""))
+    kind = given or first_kind(low) or resolve_kind(str(ch.get("name") or ""))
     if not kind:
         female, child = str(ch.get("gender") or "").lower().startswith("f"), bool(ch.get("child"))
         kind = ("girl" if female else "boy") if child else ("woman" if female else "man")
-    spec = {"kind": kind, "sure": bool(first_kind(low) or resolve_kind(str(ch.get("name") or ""))), "extras": [], "wear": []}
+    spec = {"kind": kind, "sure": bool(given or first_kind(low) or resolve_kind(str(ch.get("name") or ""))), "extras": [], "wear": []}
     part_of = {"eyes": "eye", "eye": "eye", "belly": "color2", "tummy": "color2", "chest": "color2", "stomach": "color2",
                "spots": "color3", "stripes": "color3", "spikes": "color3", "hair": "hair", "skin": "skin",
                "beak": "-", "bill": "-", "nose": "-", "cheeks": "-", "tongue": "-", "wings": "-", "feet": "-"}
@@ -355,7 +356,8 @@ def gather(board, timeline, script, words, duration):
     """-> (lines, scenes, characters). lines: [{i, scene, speaker, text, start, end}], scenes: [{title, visual, onscreen}]."""
     duration = float(duration)
     if board and board.get("scenes"):
-        scenes = [{"title": str(s.get("title") or ""), "visual": str(s.get("visual") or ""), "onscreen": str(s.get("onscreen") or "")}
+        scenes = [{"title": str(s.get("title") or ""), "visual": str(s.get("visual") or ""), "onscreen": str(s.get("onscreen") or ""),
+                   "place": str(s.get("place") or ""), "time": str(s.get("time") or ""), "weather": str(s.get("weather") or "")}
                   for s in board["scenes"]]
         lines = [dict(l) for l in (timeline or [])]
         if not lines:                                    # another voice engine: spread the lines by their length
@@ -412,10 +414,13 @@ LINE_RULES = (
     '"action" (what the speaker\'s body does), one of {actions} or ""; "focus": for Narrator lines the name of the character the '
     'line is about, else ""; "enter": names of characters who walk in at this line (only characters who were not on stage yet); '
     '"show": null, or something that appears in the air next to the speaker: a picture card {{"emoji": "🍎", "label": "Red", '
-    '"color": "red"}} (label = one or two words, or ""), or a 3D object {{"item": "orb", "color": "red"}} with item one of {items}; '
+    '"color": "red"}} (label = one or two words, or ""), or a card with a big number or word {{"text": "300,000 km/s", '
+    '"label": "speed of light"}} (text = at most 14 characters, exactly as said in the line), or a 3D object '
+    '{{"item": "orb", "color": "red"}} with item one of {items}; '
     'add "count": 2-10 to show several (counting) or "colors": ["red", "blue", ...] for several coloured copies; '
     '"effect": one of {effects} or ""; "rainbow": "on" when a rainbow appears at this line, "off" when it disappears, else "". '
-    'Use "show" whenever a line names a colour, number, shape, animal, food or object the viewer should see. '
+    'Use "show" whenever a line names a colour, number, shape, animal, food or object the viewer should see; '
+    'for an important number use the text card. '
     'Vary the actions; do not give every line an action.')
 
 
@@ -438,8 +443,8 @@ def ask_plan(google_client, title, audience, lines, scenes, characters, kids, ba
         'sunset or night), "weather" (clear, cloudy, rain, storm, snow or fog), "props" (up to 5 of: ' + ", ".join(PROPS) + '), '
         '"present" (names of the characters on stage in that scene, in the order they stand from left to right), "all_do" ("dance", '
         '"sing", "swim", "sleep" or "shiver" only when everybody keeps doing that for the whole scene, else "")}.\n'
-        "Scenes:\n" + "\n".join(f'{i + 1}. "{s["title"] or "scene " + str(i + 1)}": {(s["visual"] or "(no notes: choose from the lines)")[:420]}'
-                                for i, s in enumerate(scenes)))
+        "Scenes:\n" + "\n".join(f'{i + 1}. "{s["title"] or "scene " + str(i + 1)}"' + (f' [place: {s["place"]}]' if s.get("place") else "") +
+                                f': {(s["visual"] or "(no notes: choose from the lines)")[:420]}' for i, s in enumerate(scenes)))
     plan = {"cast": [], "host": None, "scenes": [], "lines": []}
     for start in range(0, len(lines), batch):
         part = lines[start:start + batch]
@@ -511,9 +516,11 @@ def _clean_show(v):
         out["emoji"] = _text(v.get("emoji"), 8)
     elif item in NOUN_EMOJI:
         out["emoji"] = NOUN_EMOJI[item]
+    elif _text(v.get("text"), 40) and len(_text(v.get("text"), 40)) <= 16 and not (set(_text(v.get("text"), 40)) & _BAD_EMOJI):
+        out["text"] = _text(v.get("text"), 16)
     else:
         return None
-    if _text(v.get("label")) and "emoji" in out:
+    if _text(v.get("label")) and ("emoji" in out or "text" in out):
         out["label"] = _text(v.get("label"), 22)
     if _text(v.get("color")):
         out["color"] = _text(v.get("color"), 24)
@@ -554,6 +561,13 @@ def make_plan(google_client, title, audience, lines, scenes, characters, kids, u
             sc["time"] = _text(a.get("time")).lower()
         if _text(a.get("weather")).lower() in ("clear", "cloudy", "rain", "storm", "snow", "fog"):
             sc["weather"] = _text(a.get("weather")).lower()
+        # what the script itself says about the stage wins over every guess
+        if resolve_set(_text(meta.get("place"))):
+            sc["set"] = resolve_set(_text(meta.get("place")))
+        if _text(meta.get("time")).lower() in ("morning", "day", "sunset", "night"):
+            sc["time"] = _text(meta.get("time")).lower()
+        if _text(meta.get("weather")).lower() in ("clear", "cloudy", "rain", "storm", "snow", "fog"):
+            sc["weather"] = _text(meta.get("weather")).lower()
         extra = [_text(p, 24).lower() for p in a.get("props") or [] if isinstance(p, str)] if isinstance(a.get("props"), list) else []
         sc["props"] = list(dict.fromkeys([*sc["props"], *[p for p in extra if p in PROPS]]))[:7]
         if _text(a.get("all_do")).lower() in ("dance", "sing", "swim", "sleep", "shiver"):
@@ -606,7 +620,10 @@ def _kind_flies(spec):
     return spec.get("kind") in CAT["fly"]
 
 
-def build_show(lines, scenes, plan, duration, aspect="16:9", title="", kids=False, seed=1):
+STYLES = ("3d", "toon")         # toon = the flat "2D cartoon" look (outlines, flat colours)
+
+
+def build_show(lines, scenes, plan, duration, aspect="16:9", title="", kids=False, seed=1, style="3d", end_sign=""):
     duration = float(duration)
     portrait = str(aspect).startswith("9:16")
     width, height = (1080, 1920) if portrait else (1080, 1080) if str(aspect).startswith("1:1") else (1920, 1080)
@@ -791,9 +808,10 @@ def build_show(lines, scenes, plan, duration, aspect="16:9", title="", kids=Fals
                 if j + 1 < len(L) and (plan["lines"].get(L[j + 1]["i"]) or {}).get("show"):
                     it1 = min(it1, L[j + 1]["start"] + 0.15)
                 new_item = {"t0": round(s + 0.3, 3), "t1": round(max(s + 1.0, it1), 3), "item": show.get("item", ""),
-                            "emoji": show.get("emoji", ""), "label": show.get("label", ""), "color": show.get("color", ""),
+                            "emoji": show.get("emoji", ""), "text": show.get("text", ""), "label": show.get("label", ""),
+                            "color": show.get("color", ""),
                             "colors": show.get("colors") or [], "count": many, "near": actors[0] if len(actors) == 1 else ""}
-                same = items and all(items[-1][k] == new_item[k] for k in ("item", "emoji", "label", "color", "colors", "near"))
+                same = items and all(items[-1][k] == new_item[k] for k in ("item", "emoji", "text", "label", "color", "colors", "near"))
                 if same and new_item["t0"] - items[-1]["t1"] < 1.2:
                     items[-1]["t1"] = new_item["t1"]        # the same thing again: it simply stays in the air
                 else:
@@ -835,13 +853,16 @@ def build_show(lines, scenes, plan, duration, aspect="16:9", title="", kids=Fals
         if not L:
             add_shot(t0, t1, "wide", on_stage, establish=True)
     shots = _split_long(shots)
+    if end_sign and duration > 12:                        # closing words of a film ("The End")
+        signs = [s for s in signs if s["t1"] <= duration - 3.4]
+        signs.append({"t0": round(duration - 3.2, 3), "t1": round(duration + 1.5, 3), "text": str(end_sign)[:40]})
     for tr in tracks.values():
         for key in ("on", "talk", "emo", "acts", "look"):
             tr[key].sort(key=lambda x: x["t0"])
         tr["pos"].sort(key=lambda x: x["t"])
     return {"fps": FPS, "width": width, "height": height, "duration": round(duration, 3), "title": title, "cast": show_cast,
             "scenes": out_scenes, "chars": tracks, "items": items, "effects": effects, "signs": signs, "shots": shots,
-            "host_mode": host_mode}
+            "host_mode": host_mode, "style": style if style in STYLES else "3d"}
 
 
 def _split_long(shots, longest=7.0):

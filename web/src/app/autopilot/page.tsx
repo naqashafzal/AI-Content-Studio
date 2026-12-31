@@ -8,6 +8,7 @@ import {
 import { apiFetch, API_BASE_URL, getMediaUrl } from "@/lib/api";
 import { ScriptVideoForm, BlogVideoForm, errorText } from "./SingleVideo";
 import PictureQuality, { type PictureStatus } from "./PictureQuality";
+import DailyPlan, { type DailyStatus, type YoutubeStatus } from "./DailyPlan";
 
 type Bible = {
   channel_name?: string; tagline?: string; audience?: string; tone?: string; visual_style?: string;
@@ -34,12 +35,14 @@ type Overview = {
   history: { date: string; tokens: number }[];
   providers: Record<string, { connected: boolean; month_tokens?: number; error?: string }>;
   settings: { daily_token_budget: number; autopilot_enabled: boolean; provider_order: string; freellmapi_key_set: boolean; youtube_client_set: boolean };
-  youtube?: { client_set: boolean; client_id_hint: string; redirect_uri: string; main_connected: boolean; main_title: string };
+  youtube?: YoutubeStatus;
+  daily?: DailyStatus;
   pictures?: PictureStatus;
 };
 type Options = {
   formats: Record<string, string>; lengths: string[]; uploads: string[]; voices: string[];
   agents: { key: string; name: string; emoji: string; skill: string }[];
+  movie_format?: string; movie_length?: string;
 };
 type ProviderKey = { id: number; platform: string; label: string; status: string; keyless: boolean; month_tokens: number };
 
@@ -57,6 +60,12 @@ const PROVIDER_HELP: { platform: string; label: string; hint: string; url: strin
 ];
 
 const SHORT_LENGTH = "Short (YouTube Short, ~45 s)";
+const LOOKS: [string, string][] = [
+  ["", "Automatic (3D and 2D cartoon in turn)"],
+  ["3d", "3D cartoon animation"],
+  ["2d", "2D cartoon animation (flat, outlines)"],
+  ["pictures", "Explainer with pictures and photos"],
+];
 type Tab = "channel" | "script" | "blog";
 const TABS: { key: Tab; label: string; icon: typeof Bot }[] = [
   { key: "channel", label: "Daily channel", icon: Bot },
@@ -97,6 +106,7 @@ export default function AutopilotPage() {
   const [voice, setVoice] = useState("");
   const [productInfo, setProductInfo] = useState("");
   const [postAs, setPostAs] = useState<"video" | "short" | "both">("video");
+  const [look, setLook] = useState("");
   const [tab, setTab] = useState<Tab>("channel");
   const [scriptSeed, setScriptSeed] = useState("");
   const [formNotice, setFormNotice] = useState("");
@@ -154,14 +164,15 @@ export default function AutopilotPage() {
     setFormNotice("Your text was moved here, because it is a full script. Press “Check what will be spoken”.");
   };
 
+  const isFilm = Boolean(opts?.movie_format) && format === opts?.movie_format;
   const createChannel = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy("create"); setFormNotice("");
     try {
       await post("/api/autopilot/channels", {
-        idea, name, format, length: postAs === "short" ? SHORT_LENGTH : length, language,
+        idea, name, format, length: isFilm ? (opts?.movie_length || length) : postAs === "short" ? SHORT_LENGTH : length, language,
         videos_per_day: parseFloat(perDay) || 1, upload, voice, product_info: productInfo, start_now: true,
-        also_short: postAs === "both",
+        also_short: postAs === "both" && !isFilm, visuals: look,
       });
       setIdea(""); setName(""); setProductInfo("");
       await load();
@@ -175,10 +186,21 @@ export default function AutopilotPage() {
   const accounts = (data?.channels || []).filter(c => c.youtube_connected && !c.source_kind)
     .map(c => ({ id: c.id, name: c.youtube?.title || c.name || "Channel account" }));
   const channels = (data?.channels || []).filter(c => !c.source_kind);
-  // what the main switch starts: the daily channels that are active (single videos never wait for it)
-  const dailyText = channels.filter(c => c.active && c.videos_per_day > 0)
-    .map(c => `${c.name || "Channel"} (about ${c.videos_per_day} video${c.videos_per_day === 1 ? "" : "s"} a day, ${c.upload === "off" ? "not uploaded" : `uploaded as ${c.upload}`})`)
-    .join(", ");
+  // the channels the daily plan works for (single videos never wait for the switch)
+  const dailyChannels = channels.filter(c => c.active && c.videos_per_day > 0);
+  const planOn = Boolean(data?.daily?.active);
+  const shareTotal = dailyChannels.filter(c => c.format !== opts?.movie_format).reduce((n, c) => n + c.videos_per_day, 0);
+  // in the daily plan a channel's number is its share of the day's videos
+  const shareText = (c: Channel) => {
+    if (c.format === opts?.movie_format) return `the daily short film (${data?.daily?.plan.movies ?? 1} a day)`;
+    const part = shareTotal > 0 ? Math.round(((data?.daily?.plan.videos ?? 0) * c.videos_per_day) / shareTotal) : 0;
+    return `about ${part} of the ${data?.daily?.plan.videos ?? 0} daily videos`;
+  };
+  const addFilmChannel = () => void act("film", () => post("/api/autopilot/channels", {
+    idea: "Short animated films: funny, warm adventure stories with two cartoon friends, for the whole family",
+    name: "Daily Short Film", format: opts?.movie_format || "Short Movie", length: opts?.movie_length || "Medium (~3 min)",
+    language: "English", videos_per_day: 1, upload: dailyChannels[0]?.upload || "private", start_now: true,
+  }));
 
   // YouTube: Google keys box + result of the Google sign-in (the callback returns here with ?youtube=...).
   const [ytSetup, setYtSetup] = useState(false);
@@ -256,30 +278,22 @@ export default function AutopilotPage() {
             <Bot className="h-8 w-8 text-[#66fcf1]" /> YouTube Autopilot
           </h1>
           <p className="text-zinc-400 mt-1 max-w-3xl">
-            Three ways to make a video: a <b className="text-zinc-200">daily channel</b> from one idea, <b className="text-zinc-200">your own script</b>,
-            or a <b className="text-zinc-200">blog post</b>. The AI team writes, draws, voices, edits and uploads it as a normal video or a
-            YouTube Short, using only free AI tokens.
+            The AI team writes, animates, voices, edits and uploads videos by itself, using only free AI tokens: a
+            {" "}<b className="text-zinc-200">daily plan</b> of cartoon videos, Shorts and one short film, plus single videos from
+            {" "}<b className="text-zinc-200">your own script</b> or a <b className="text-zinc-200">blog post</b>.
           </p>
         </div>
-        {data && (
-          <div className="flex flex-col items-end gap-1.5 max-w-sm">
-            <button
-              onClick={() => act("toggle", () => post("/api/autopilot/settings", { autopilot_enabled: !data.settings.autopilot_enabled }))}
-              className={`px-4 py-2 rounded-xl font-bold border flex items-center gap-2 ${data.settings.autopilot_enabled ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300" : "bg-zinc-800 border-white/10 text-zinc-300"}`}
-            >
-              {data.settings.autopilot_enabled ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-              Autopilot is {data.settings.autopilot_enabled ? "ON" : "OFF"}
-            </button>
-            <p className="text-[11px] text-zinc-500 text-right">
-              {!dailyText ? "No daily channel is active. Single videos (My script, Blog post) work with the switch ON or OFF."
-                : data.settings.autopilot_enabled ? `Daily videos are running: ${dailyText}.`
-                : `Daily videos are paused. Turning it ON starts: ${dailyText}.`}
-            </p>
-          </div>
-        )}
       </div>
 
       {error && <div className="glass-card p-4 border border-rose-500/40 text-rose-300 text-sm">{error}</div>}
+
+      {data && (
+        <DailyPlan daily={data.daily} enabled={data.settings.autopilot_enabled} youtube={yt}
+          uploadModes={dailyChannels.map(c => c.upload)}
+          tokens={b ? { used: b.used_today, budget: b.daily_budget } : undefined} busy={busy}
+          save={(label, body) => void act(label, () => post("/api/autopilot/settings", body))}
+          addFilmChannel={addFilmChannel} reconnect={() => connectYoutube("")} />
+      )}
 
       {/* ---------- status cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -312,9 +326,17 @@ export default function AutopilotPage() {
                 <KeyRound className="h-3.5 w-3.5" /> Add Google keys
               </button>
             </>
+          ) : yt?.needs_reconnect ? (
+            <>
+              <p className="text-sm text-rose-300 mt-3"><b>Sign-in expired.</b> Google ended it, so uploads wait in the queue.</p>
+              <button onClick={() => connectYoutube("")} className="mt-3 px-3 py-2 rounded-lg bg-white text-black text-xs font-bold flex items-center gap-1.5">
+                {busy === "yt" ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Tv className="h-3.5 w-3.5" />} Reconnect YouTube
+              </button>
+            </>
           ) : yt?.main_connected ? (
             <>
               <p className="text-sm text-emerald-300 mt-3">Connected{yt.main_title ? <>: <b>{yt.main_title}</b></> : ""}</p>
+              <p className="text-[11px] text-zinc-400 mt-1">{yt.uploads_today ?? 0} uploaded today{yt.waiting ? ` · ${yt.waiting} waiting` : ""}</p>
               <p className="text-[11px] text-zinc-500 mt-1">All channels upload here unless a channel has its own account.</p>
               <div className="flex flex-wrap gap-2 mt-3">
                 <button onClick={() => connectYoutube("")} className="px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs font-bold">Change account</button>
@@ -385,7 +407,8 @@ export default function AutopilotPage() {
                 {busy === "ytkeys" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />} Save keys
               </button>
               <p className="text-[11px] text-zinc-500">
-                The keys stay on your own server. Until Google reviews your project, uploads from it are kept <b>private</b> on YouTube; you can make them public by hand in YouTube Studio.
+                The keys stay on your own server. Important: in Google Cloud → Google Auth Platform → <b>Audience</b> press <b>Publish app</b>.
+                While the app is in &quot;Testing&quot;, Google ends your sign-in every 7 days and uploads stop until you connect again.
               </p>
             </form>
           </div>
@@ -446,6 +469,13 @@ export default function AutopilotPage() {
               </div>
             )}
             <div>
+              <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Look</label>
+              <select className="modern-select" value={look} onChange={e => setLook(e.target.value)}>
+                {LOOKS.map(([value, text]) => <option key={value} className="bg-black" value={value}>{text}</option>)}
+              </select>
+            </div>
+            {isFilm && <p className="text-xs text-sky-200">A short film is a wide video of about 5 minutes with a full story and &quot;The End&quot;. One is made every day.</p>}
+            {!isFilm && <div>
               <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Post on YouTube as</label>
               <div className="grid grid-cols-3 gap-1.5">
                 {([["video", "Normal video", Film], ["short", "Shorts only", Smartphone], ["both", "Video + Short", Rocket]] as const).map(([key, text, Icon]) => (
@@ -459,13 +489,13 @@ export default function AutopilotPage() {
                 {postAs === "video" ? "A wide video (16:9)." : postAs === "short" ? "A vertical video under 1 minute, posted as a YouTube Short with #Shorts."
                   : "A wide video, plus a vertical teaser Short (under 1 minute) cut from it. Both are uploaded."}
               </p>
-            </div>
+            </div>}
             <div className="grid grid-cols-2 gap-3">
-              {postAs !== "short" && (
+              {postAs !== "short" && !isFilm && (
                 <div>
                   <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Length</label>
                   <select className="modern-select" value={length} onChange={e => setLength(e.target.value)}>
-                    {(opts?.lengths || [length]).filter(l => l !== SHORT_LENGTH).map(l => <option key={l} className="bg-black" value={l}>{l}</option>)}
+                    {(opts?.lengths || [length]).filter(l => l !== SHORT_LENGTH && l !== opts?.movie_length).map(l => <option key={l} className="bg-black" value={l}>{l}</option>)}
                   </select>
                 </div>
               )}
@@ -474,7 +504,7 @@ export default function AutopilotPage() {
                 <input className="modern-input" value={language} onChange={e => setLanguage(e.target.value)} />
               </div>
               <div>
-                <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">Videos per day</label>
+                <label className="block text-xs font-bold text-zinc-500 mb-2 uppercase tracking-wider">{planOn ? "Share of the daily videos" : "Videos per day"}</label>
                 <input className="modern-input" type="number" min="0.2" max="10" step="0.5" value={perDay} onChange={e => setPerDay(e.target.value)} />
               </div>
               <div>
@@ -538,8 +568,11 @@ export default function AutopilotPage() {
                       </div>
                       <p className="text-xs text-zinc-400 mt-1 line-clamp-2">{c.bible?.tagline || c.idea}</p>
                       <p className="text-xs text-zinc-500 mt-1">
-                        {c.videos_today}/{Math.max(1, Math.round(c.videos_per_day))} today · {c.topics_done_count} made · upload: <b>{c.upload}</b>
-                        {c.active && <> · next: {c.next_run ? fmtTime(c.next_run) : "soon"}</>}
+                        {planOn
+                          ? <>{c.videos_today} today{c.active && c.videos_per_day > 0 ? <> · {shareText(c)}</> : ""}</>
+                          : <>{c.videos_today}/{Math.max(1, Math.round(c.videos_per_day))} today</>}
+                        {" "}· {c.topics_done_count} made · upload: <b>{c.upload}</b>
+                        {c.active && !planOn && <> · next: {c.next_run ? fmtTime(c.next_run) : "soon"}</>}
                       </p>
                       {c.plan_error && <p className="text-xs text-rose-300 mt-1">Planning failed: {c.plan_error}</p>}
                       {c.waiting_reason && <p className="text-xs text-amber-300 mt-1">{c.waiting_reason}</p>}
@@ -582,7 +615,7 @@ export default function AutopilotPage() {
                       </div>
                       <div className="space-y-3">
                         <div className="grid grid-cols-2 gap-3">
-                          <label className="text-xs text-zinc-500">Videos per day
+                          <label className="text-xs text-zinc-500">{planOn ? "Share of the daily videos" : "Videos per day"}
                             <input className="modern-input mt-1" type="number" min="0" max="10" step="0.5" defaultValue={c.videos_per_day}
                               onBlur={e => act("vpd", () => post(`/api/autopilot/channels/${c.id}`, { videos_per_day: parseFloat(e.target.value) || 0 }, "PATCH"))} />
                           </label>
@@ -593,7 +626,7 @@ export default function AutopilotPage() {
                           </label>
                           <label className="text-xs text-zinc-500">Length
                             <select className="modern-select mt-1" value={c.length} onChange={e => act("len", () => post(`/api/autopilot/channels/${c.id}`, { length: e.target.value }, "PATCH"))}>
-                              {(opts?.lengths || [c.length]).map(l => <option key={l} className="bg-black" value={l}>{l}</option>)}
+                              {(opts?.lengths || [c.length]).filter(l => (c.format === opts?.movie_format) === (l === opts?.movie_length) || l === c.length).map(l => <option key={l} className="bg-black" value={l}>{l}</option>)}
                             </select>
                           </label>
                           <label className="text-xs text-zinc-500 col-span-2">YouTube Short teaser of every video
@@ -602,11 +635,9 @@ export default function AutopilotPage() {
                               <option className="bg-black" value="yes">Yes, also make and upload a Short</option>
                             </select>
                           </label>
-                          <label className="text-xs text-zinc-500 col-span-2">Pictures
+                          <label className="text-xs text-zinc-500 col-span-2">Look
                             <select className="modern-select mt-1" value={c.visuals || ""} onChange={e => act("visuals", () => post(`/api/autopilot/channels/${c.id}`, { visuals: e.target.value }, "PATCH"))}>
-                              <option className="bg-black" value="">Automatic (3D cartoon when the story has characters)</option>
-                              <option className="bg-black" value="3d">3D cartoon animation (characters move and talk)</option>
-                              <option className="bg-black" value="pictures">Animated explainer (checked pictures, real photos, moving graphics)</option>
+                              {LOOKS.map(([value, text]) => <option key={value} className="bg-black" value={value}>{text}</option>)}
                             </select>
                           </label>
                           <label className="text-xs text-zinc-500">Voice
@@ -654,6 +685,7 @@ export default function AutopilotPage() {
                     )}
                     {(e.status === "running" || e.status === "failed") && <div className={`text-xs mt-1 ${e.status === "failed" ? "text-rose-300" : "text-zinc-400"}`}>{e.status === "failed" ? e.error : e.last_log}</div>}
                     {e.upload_state?.startsWith("working") && <div className="text-xs mt-1 text-sky-300 flex items-center gap-1.5"><LoaderCircle className="h-3 w-3 animate-spin" /> {e.upload_state.replace(/^working: /, "")} {e.last_log}</div>}
+                    {e.upload_state?.startsWith("waiting") && !e.youtube_url && <div className="text-xs mt-1 text-amber-300">In the upload queue: {e.upload_state.replace(/^waiting: /, "")}</div>}
                     {e.upload_state?.startsWith("failed") && <div className="text-xs mt-1 text-rose-300">{e.upload_state.replace(/^failed: /, "")}</div>}
                   </div>
                   <div className="flex flex-wrap gap-2 justify-end">
@@ -696,7 +728,7 @@ export default function AutopilotPage() {
               {testResult && <span className="text-sm text-emerald-300">{testResult}</span>}
             </div>
             <p className="text-xs text-zinc-400">
-              The agents stop making new videos when today&apos;s budget is used up, and continue the next day.
+              This number is the studio&apos;s own daily limit for the free AI. The agents stop making new videos when it is used up, and continue the next day.
               More free keys in FreeLLMAPI = more free tokens. For sharper pictures see the box “Picture quality” above.
             </p>
             <button onClick={() => { setShowKeys(s => !s); if (!keys) void loadKeys(); }} className="text-sm font-bold text-[#66fcf1] flex items-center gap-1.5">

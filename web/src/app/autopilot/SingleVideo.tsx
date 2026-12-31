@@ -64,12 +64,13 @@ function ChoiceFields({ value, onChange, opts, accounts, autoShape }: {
         <div className="col-span-2">
           <label className={label}>Pictures</label>
           <select className="modern-select" value={value.visuals} onChange={e => set("visuals", e.target.value)}>
-            <option className="bg-black" value="">Automatic (3D cartoon when the script has characters)</option>
+            <option className="bg-black" value="">Automatic (cartoon animation when the script has characters)</option>
             <option className="bg-black" value="3d">3D cartoon animation: characters move and talk, always look the same</option>
+            <option className="bg-black" value="2d">2D cartoon animation: the same characters drawn flat, with dark outlines</option>
             <option className="bg-black" value="pictures">Animated explainer: checked pictures, real photos and moving graphics</option>
           </select>
           {value.visuals !== "pictures" && (
-            <p className="text-[11px] text-zinc-500 mt-1">The 3D cartoon is drawn on your own server: free, no daily limit. It needs about 6 to 10 minutes for each minute of video.</p>
+            <p className="text-[11px] text-zinc-500 mt-1">The cartoon (3D or 2D) is drawn on your own server: free, no daily limit. It needs about 6 to 10 minutes for each minute of video.</p>
           )}
         </div>
         <div>

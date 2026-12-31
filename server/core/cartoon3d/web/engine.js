@@ -1,12 +1,13 @@
 // Draws the show: for any time t it places the camera, poses every character, updates the scenery and
 // renders one picture. Frames are independent, so several browser pages can draw different parts at once.
-import { THREE, clamp, lerp, smooth, easeOut, bell, hash, pop, colour } from './util.js';
+import { THREE, clamp, lerp, smooth, easeOut, bell, hash, pop, colour, G, canvasTexture, STYLE, BACKDROP, setStyle } from './util.js';
 import { Character, poseAt, posAt, KNOWN_KINDS, EMOTIONS, ACTIONS } from './characters.js';
 import { buildSet, SET_NAMES } from './sets.js';
 import { makeItem, Effects, makeSign, SOLID_ITEMS, EFFECT_NAMES } from './items.js';
 
 const S = { cur: -1 };
 const V = new THREE.Vector3();
+const ZOOM = 2.2;                 // (toon) how much longer the lens is: the camera stands that much further back
 
 async function init(show) {
   try { await document.fonts.load('64px "Noto Color Emoji"', '✨'); } catch (e) { /* the fallback fonts still work */ }
@@ -15,21 +16,32 @@ async function init(show) {
   const big = clamp(show.supersample || 1, 1, 2);
   const W = Math.round(show.width * big / 2) * 2, H = Math.round(show.height * big / 2) * 2, canvas = document.getElementById('c');
   canvas.width = W; canvas.height = H;
+  setStyle(show, W, H);                            // before anything is built: materials and shapes depend on it
+  const toon = STYLE.toon;
   const renderer = S.renderer = new THREE.WebGLRenderer({ canvas, antialias: show.antialias === true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(1); renderer.setSize(W, H, false);
-  renderer.shadowMap.enabled = show.shadows !== false; renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.enabled = show.shadows !== false && !toon; renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = S.scene = new THREE.Scene();
   scene.fog = new THREE.Fog('#ffffff', 22, 95);
   S.portrait = H > W;
   const camera = S.camera = new THREE.PerspectiveCamera(S.portrait ? 40 : 30, W / H, 0.1, 500);
   scene.add(camera);
+  S.wide = null;
+  if (toon) {
+    // the far scenery keeps the normal lens (S.wide); the stage is seen through a long one, which flattens it
+    S.wide = new THREE.PerspectiveCamera(camera.fov, W / H, 0.1, 500); S.wide.layers.set(BACKDROP);
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / ZOOM));
+    camera.near = 0.5; camera.updateProjectionMatrix();
+    renderer.setOpaqueSort(linesLast);
+  }
   S.hemi = new THREE.HemisphereLight('#ffffff', '#99bb77', 1); scene.add(S.hemi);
-  const sun = S.sun = new THREE.DirectionalLight('#ffffff', 2); sun.castShadow = true;
+  const sun = S.sun = new THREE.DirectionalLight('#ffffff', 2); sun.castShadow = !toon;
   sun.shadow.mapSize.set(show.shadowMap || 2048, show.shadowMap || 2048);
   Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 10, bottom: -6, near: 1, far: 60 });
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.035;
   scene.add(sun); scene.add(sun.target);
   S.fill = new THREE.DirectionalLight('#ffffff', 0.55); scene.add(S.fill);       // keeps faces readable from the camera side
+  if (toon) for (const l of [S.hemi, sun, S.fill]) l.layers.enableAll();
 
   // scenes in the same place at the same time of day share one set: it is built once and looks the same
   const built = new Map();
@@ -39,6 +51,7 @@ async function init(show) {
     return built.get(key);
   });
   S.chars = show.cast.map((c, i) => { const ch = new Character(c, i); ch.root.visible = false; scene.add(ch.root); return ch; });
+  S.blobs = toon ? S.chars.map((ch) => { const b = makeBlob(ch); scene.add(b); return b; }) : [];
   S.items = (show.items || []).map((it) => {
     const copies = [];
     const cols = Array.isArray(it.colors) && it.colors.length > 1 ? it.colors : null;
@@ -63,6 +76,75 @@ function useLook(set) {
   S.sun.position.set(L.sunDir[0], L.sunDir[1], L.sunDir[2]).normalize().multiplyScalar(26);
   S.sun.target.position.set(0, 0, 0);
   S.fade.material.color.copy(colour(L.fog || L.low)).lerp(new THREE.Color('#ffffff'), 0.5);
+  if (STYLE.toon) {
+    // flat light: one even tone everywhere plus one key light from the front left. Their colours carry the mood of the place.
+    const even = colour(L.hemiSky).multiplyScalar(L.hemiI).addScalar(0.55).multiplyScalar(0.285 * Math.PI);
+    S.hemi.color.copy(even); S.hemi.groundColor.copy(even); S.hemi.intensity = 1;
+    S.sun.color.copy(colour(L.sun)).multiplyScalar(L.sunI * 0.185 * Math.PI); S.sun.intensity = 1;
+    if (set.time === 'sunset') S.sun.position.set(-0.9, 0.4, 0.75); else S.sun.position.set(-0.45, 0.75, 0.85);
+    S.sun.position.normalize().multiplyScalar(26);
+    S.fill.intensity = 0;
+  }
+}
+
+// ------------------------------------------------------------------ (toon) helpers of the flat 2D style
+// lines are drawn after the colours, so most of their dots are already hidden and cost nothing
+function linesLast(a, b) {
+  const la = a.material.userData.hull ? 1 : 0, lb = b.material.userData.hull ? 1 : 0;
+  if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder;
+  if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
+  if (la !== lb) return la - lb;
+  if (a.material.id !== b.material.id) return a.material.id - b.material.id;
+  if (a.z !== b.z) return a.z - b.z;
+  return a.id - b.id;
+}
+// the soft dark patch on the ground under a character (instead of real shadows)
+function makeBlob(ch) {
+  const tex = canvasTexture('blob', 128, 128, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(255,255,255,0.92)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.clearRect(0, 0, w, h); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  });
+  const b = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ map: tex, color: '#101a30', transparent: true, opacity: 0.3, depthWrite: false }));
+  b.visible = false; b.renderOrder = -1;
+  b.userData.r = clamp(ch.width * 0.46, 0.26, 0.8);
+  return b;
+}
+function placeBlobs(set) {
+  const cam = S.camera, y0 = set.groundY || 0;
+  S.chars.forEach((ch, i) => {
+    const b = S.blobs[i], p = ch.root.position;
+    b.visible = ch.root.visible;
+    if (!b.visible) return;
+    // smaller and lighter while the character is in the air
+    const air = Math.max(0, p.y - y0), k = (ch.root.scale.x / ch.size) / (1 + 0.55 * air), r = b.userData.r * k;
+    // the ground is seen almost from the side, so the patch is long toward the camera: on the picture it is a neat oval
+    const dx = cam.position.x - p.x, dz = cam.position.z - p.z, flat = Math.hypot(dx, dz), slope = Math.max(0.02, (cam.position.y - y0) / Math.max(0.1, flat));
+    b.position.set(p.x, y0 + 0.03, p.z);
+    b.rotation.set(-Math.PI / 2, 0, Math.atan2(dx, dz));
+    b.scale.set(2 * r, 2 * r * clamp(0.3 / slope, 1, 4.5), 1);
+    b.material.opacity = 0.32 * (0.5 + 0.5 * clamp(k));
+  });
+}
+// the same framing through the long lens: same height and side as the normal camera, ZOOM times further back
+function flatLens(target) {
+  const w = S.wide, c = S.camera;
+  c.position.set(w.position.x, w.position.y, target.z + (w.position.z - target.z) * ZOOM);
+  c.lookAt(target);
+  S.back = c.position.distanceTo(target) - w.position.distanceTo(target);
+}
+// far scenery first (normal lens), then the stage on top (long lens)
+function drawToon(set) {
+  const r = S.renderer, scene = S.scene, L = set.look, bg = scene.background;
+  const near = L.noFog ? 900 : L.fogNear, far = L.noFog ? 1000 : L.fogFar;
+  scene.fog.near = near; scene.fog.far = far;
+  r.autoClear = true;
+  r.render(scene, S.wide);
+  // the stage: a little less haze than in the 3D look, counted from where the normal camera would stand
+  scene.fog.near = S.back + near * 1.5; scene.fog.far = S.back + far * 1.7;
+  scene.background = null; r.autoClear = false; r.clearDepth();
+  r.render(scene, S.camera);
+  scene.background = bg; r.autoClear = true;
 }
 
 const span = (list, t) => { for (const s of list || []) if (t >= s.t0 && t < s.t1) return s; return null; };
@@ -74,7 +156,7 @@ function rainbowAlpha(sc, t) {
 }
 
 function placeCamera(sh, t, where, set) {
-  const cam = S.camera, tanV = Math.tan((cam.fov * Math.PI) / 360), tanH = tanV * cam.aspect;
+  const cam = S.wide || S.camera, tanV = Math.tan((cam.fov * Math.PI) / 360), tanH = tanV * cam.aspect;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z = 0, n = 0;
   const add = (x, yLow, yHigh, zz, half) => { x0 = Math.min(x0, x - half); x1 = Math.max(x1, x + half); y0 = Math.min(y0, yLow); y1 = Math.max(y1, yHigh); z += zz; n++; };
   let ids = (sh.targets || []).filter((id) => where[id] && where[id].visible);
@@ -104,6 +186,7 @@ function placeCamera(sh, t, where, set) {
   if (cam.position.y < 0.35) cam.position.y = 0.35;
   if (sh.shake) { const k = sh.shake * bell(u) * 0.05; cam.position.x += Math.sin(t * 47) * k; cam.position.y += Math.cos(t * 53) * k; }
   cam.lookAt(target);
+  if (S.wide) flatLens(target);
   return dist;
 }
 
@@ -156,10 +239,11 @@ function draw(t) {
   S.fill.position.copy(S.camera.position);
   const ctx = { where, mouth: show.mouth, fps: show.fps, float: set.float, groundY: set.groundY || 0 };
   for (const ch of S.chars) ch.apply(poseAt(ch, show.chars[ch.id] || {}, t, ctx));
+  if (STYLE.toon) placeBlobs(set);
   S.effects.update(t, where);
   set.update(t, { rainbow: rainbowAlpha(sc, t) });
   const flash = set.flash ? set.flash(t) : 0;
-  S.hemi.intensity = set.look.hemiI * (1 + 1.8 * flash);
+  S.hemi.intensity = (STYLE.toon ? 1 : set.look.hemiI) * (1 + 1.8 * flash);
   // headline sign, fixed to the top of the picture
   const tanV = Math.tan((S.camera.fov * Math.PI) / 360), D = 4, fh = 2 * D * tanV, fw = fh * S.camera.aspect;
   for (const s of S.signs) {
@@ -178,7 +262,7 @@ function draw(t) {
   });
   S.fade.material.opacity = fade; S.fade.visible = fade > 0.004;
   S.fade.scale.set(S.camera.aspect * 2, 2, 1);
-  S.renderer.render(S.scene, S.camera);
+  if (STYLE.toon) drawToon(set); else S.renderer.render(S.scene, S.camera);
   return dist;
 }
 

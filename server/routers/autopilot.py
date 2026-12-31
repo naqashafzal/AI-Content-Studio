@@ -30,7 +30,7 @@ class ChannelCreate(BaseModel):
     name: Optional[str] = ""
     start_now: bool = True
     also_short: bool = False     # also post a vertical teaser Short of every long video
-    visuals: Optional[str] = ""  # "" automatic, "3d" = 3D cartoon animation, "pictures" = AI illustrations
+    visuals: Optional[str] = ""  # "" automatic (animation, 3D and 2D in turn), "3d", "2d", or "pictures"
 
 
 class ChannelUpdate(BaseModel):
@@ -59,6 +59,11 @@ class FreeAISettings(BaseModel):
     freellmapi_api_key: Optional[str] = None
     youtube_client_id: Optional[str] = None
     youtube_client_secret: Optional[str] = None
+    daily_videos: Optional[int] = None        # daily plan: videos / Shorts made every day (0 = no daily plan)
+    daily_movies: Optional[int] = None        # daily plan: short films made every day
+    use_all_tokens: Optional[bool] = None     # keep making videos (and polish scripts) while free tokens are left
+    max_videos_per_day: Optional[int] = None  # upper limit for the extra videos
+    upload_all: Optional[str] = None          # set the YouTube visibility of every daily channel at once
     hf_token: Optional[str] = None            # free Hugging Face token: more sharp FLUX pictures per day ("" removes it)
     pollinations_token: Optional[str] = None  # optional free Pollinations token ("" removes it)
 
@@ -75,7 +80,7 @@ class VideoChoices(BaseModel):
     captions: Optional[bool] = True
     music: Optional[bool] = True
     account_channel: Optional[str] = ""  # use the YouTube account connected to this channel
-    visuals: Optional[str] = ""      # "" automatic, "3d" = 3D cartoon animation, "pictures" = AI illustrations
+    visuals: Optional[str] = ""      # "" automatic, "3d" / "2d" = cartoon animation, "pictures" = AI illustrations
 
 
 class ScriptText(BaseModel):
@@ -151,12 +156,21 @@ def _youtube_overview(config):
     except Exception:
         pass
     client_id = ap._client_ids(config)[0] or ""
+    state = ap.youtube_state()
+    import time
+    paused = float(state.get("paused_until") or 0) > time.time()
     return {
         "client_set": bool(client_id),
         "client_id_hint": (client_id[:12] + "…") if client_id else "",
         "redirect_uri": youtube_redirect_uri(config),
         "main_connected": connected,
         "main_title": title if connected else "",
+        # Google ended the saved sign-in (it happens every 7 days while the Google app is in "Testing")
+        "needs_reconnect": connected and bool(state["expired"].get("youtube")),
+        "paused_until": float(state.get("paused_until") or 0) if paused else 0,
+        "pause_reason": state.get("pause_reason") or "" if paused else "",
+        "uploads_today": ap.uploads_today(),
+        "waiting": len(ap.upload_backlog()),
     }
 
 
@@ -171,12 +185,17 @@ def overview():
                      for e in ap.list_episodes(limit=60)],
         "budget": budget,
         "plan_today": plan,
+        "daily": ap.plan_progress(config),
         "history": free_ai.usage_history(14),
         "providers": free_ai.provider_status(config),
         "settings": {
             "daily_token_budget": int(config.get("AUTOPILOT_DAILY_TOKEN_BUDGET") or free_ai.DEFAULT_DAILY_TOKEN_BUDGET),
             "autopilot_enabled": bool(config.get("AUTOPILOT_ENABLED", True)),
             "max_parallel": int(config.get("AUTOPILOT_MAX_PARALLEL") or 1),
+            "daily_videos": ap.daily_plan(config)["videos"],
+            "daily_movies": ap.daily_plan(config)["movies"],
+            "use_all_tokens": ap.daily_plan(config)["use_all"],
+            "max_videos_per_day": ap.daily_plan(config)["max"],
             "provider_order": config.get("AI_PROVIDER_ORDER") or "freellmapi, omniroute, gemini",
             "freellmapi_base_url": config.get("FREELLMAPI_BASE_URL") or free_ai.DEFAULT_FREELLMAPI_URL,
             "freellmapi_key_set": bool(config.get("FREELLMAPI_API_KEY")),
@@ -190,6 +209,7 @@ def overview():
 @router.get("/options")
 def options():
     return {"formats": {k: v["about"] for k, v in ap.FORMATS.items()}, "lengths": list(ap.LENGTHS.keys()),
+            "movie_format": ap.MOVIE_FORMAT, "movie_length": ap.MOVIE_LENGTH,
             "uploads": ap.UPLOAD_MODES, "agents": ap.AGENTS,
             "voices": ["Puck", "Kore", "Aoede", "Charon", "Fenrir", "Brian", "Rachel", "Drew",
                        "en-US-AnaNeural", "en-GB-SoniaNeural", "en-IN-NeerjaNeural", "hi-IN-SwaraNeural",
@@ -238,6 +258,9 @@ def edit_channel(cid: str, req: ChannelUpdate):
         raise HTTPException(400, "Unknown format")
     if "length" in fields and fields["length"] not in ap.LENGTHS:
         raise HTTPException(400, "Unknown length")
+    if "format" in fields or "length" in fields:
+        now = ap.get_channel(cid) or {}
+        fields["length"] = ap.fit_length(fields.get("format") or now.get("format"), fields.get("length") or now.get("length"))
     if "upload" in fields and fields["upload"] not in ap.UPLOAD_MODES:
         raise HTTPException(400, "Unknown upload mode")
     if "visuals" in fields and fields["visuals"] not in ap.VISUALS:
@@ -304,12 +327,15 @@ def upload_episode(eid: str):
     ep = _finished_episode(eid)
     if ep.get("youtube_id"):
         raise HTTPException(409, "Already uploaded")
-    if not ap.youtube_credentials((ap.get_channel(ep["channel_id"]) or {}).get("id")):
-        raise HTTPException(400, "YouTube is not connected. Connect a YouTube account first.")
+    ok, problem = ap.youtube_ready((ap.get_channel(ep["channel_id"]) or {}).get("id"))
+    if not ok and problem != ap.SIGN_IN_EXPIRED:
+        raise HTTPException(400, problem)
     try:
-        ap.start_background(eid, "upload", "video")
+        ap.start_background(eid, "upload", "video")       # with an expired sign-in the video waits in the queue
     except RuntimeError as e:
         raise HTTPException(409, str(e))
+    if not ok:
+        raise HTTPException(400, problem)
     return {"message": "Upload started. It appears here when YouTube has the video."}
 
 
@@ -320,12 +346,15 @@ def short_episode(eid: str, req: ShortRequest):
     if req.upload:
         if ep.get("short_youtube_id"):
             raise HTTPException(409, "The Short is already on YouTube")
-        if not ap.youtube_credentials((ap.get_channel(ep["channel_id"]) or {}).get("id")):
-            raise HTTPException(400, "YouTube is not connected. Connect a YouTube account first.")
+        ok, problem = ap.youtube_ready((ap.get_channel(ep["channel_id"]) or {}).get("id"))
+        if not ok and problem != ap.SIGN_IN_EXPIRED:
+            raise HTTPException(400, problem)
     try:
         ap.start_background(eid, "upload" if req.upload else "short", "short")
     except RuntimeError as e:
         raise HTTPException(409, str(e))
+    if req.upload and not ok:
+        raise HTTPException(400, problem)
     return {"message": "Uploading the Short to YouTube..." if req.upload else "Making the Short. It takes about a minute."}
 
 
@@ -471,6 +500,20 @@ def save_settings(req: FreeAISettings):
         config["AUTOPILOT_ENABLED"] = bool(req.autopilot_enabled)
     if req.max_parallel is not None:
         config["AUTOPILOT_MAX_PARALLEL"] = max(1, min(2, int(req.max_parallel)))
+    if req.daily_videos is not None:
+        config["AUTOPILOT_DAILY_VIDEOS"] = max(0, min(40, int(req.daily_videos)))
+    if req.daily_movies is not None:
+        config["AUTOPILOT_DAILY_MOVIES"] = max(0, min(3, int(req.daily_movies)))
+    if req.use_all_tokens is not None:
+        config["AUTOPILOT_USE_ALL_TOKENS"] = bool(req.use_all_tokens)
+    if req.max_videos_per_day is not None:
+        config["AUTOPILOT_MAX_VIDEOS_PER_DAY"] = max(1, min(60, int(req.max_videos_per_day)))
+    if req.upload_all is not None:
+        if req.upload_all not in ap.UPLOAD_MODES:
+            raise HTTPException(400, "Unknown upload mode")
+        for ch in ap.list_channels():
+            if ap.is_plan_channel(ch):
+                ap.update_channel(ch["id"], upload=req.upload_all)
     if req.provider_order:
         allowed = [p.strip().lower() for p in req.provider_order.split(",") if p.strip().lower() in ("freellmapi", "omniroute", "gemini")]
         if allowed:

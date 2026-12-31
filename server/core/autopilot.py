@@ -81,27 +81,53 @@ FORMATS = {
         "about": "Short illustrated stories and fables with a clear moral, suitable for the whole family.",
         "style": "warm storybook illustration, soft painterly colours, expressive characters, cosy fairytale scenes",
         "palette": "#2d1b4e, #7c3f58, #f9c74f", "cards": False,
-        "voice": "Kore", "kids": False, "category": "1", "music": "Calm Ambient (built-in).mp3",
+        "voice": "Kore", "kids": False, "category": "1", "music": "Calm Ambient (built-in).mp3", "story": True,
+    },
+    "Short Movie": {
+        "about": "An original animated short film (about 5 minutes) with a full story: a hero who wants something, "
+                 "a real problem, an adventure with setbacks and a warm ending. New characters and places in every film.",
+        "style": "colourful animated family film, expressive cartoon characters, cinematic scenes",
+        "palette": "#1b1f4b, #5b3fa8, #ffcf5c", "cards": False,
+        "voice": "Kore", "kids": False, "category": "1", "music": "Calm Ambient (built-in).mp3", "story": True,
+        "movie": True,
     },
 }
+MOVIE_FORMAT = "Short Movie"
+MOVIE_LENGTH = "Movie (~5 min)"
 
 LENGTHS = {
     "Short (YouTube Short, ~45 s)": {"words": 110, "aspect": "9:16", "seconds_per_picture": 4},
     "Medium (~3 min)": {"words": 430, "aspect": "16:9", "seconds_per_picture": 6},
     "Long (~6 min)": {"words": 850, "aspect": "16:9", "seconds_per_picture": 7},
     "Extra long (~10 min)": {"words": 1400, "aspect": "16:9", "seconds_per_picture": 8},
+    MOVIE_LENGTH: {"words": 700, "aspect": "16:9", "seconds_per_picture": 7},
 }
 UPLOAD_MODES = ["off", "private", "unlisted", "public"]
-# How the pictures of a video are made. "" = automatic: scripts with speaking characters become a 3D cartoon
-# (the same characters in every shot, moving mouths), everything else uses drawn AI illustrations.
-VISUALS = {"3d": "3D Cartoon (Free)", "pictures": "AI Illustrations (Free)"}
+# How a video is drawn. "3d" and "2d" are real animation made on this server (characters that move and talk);
+# "pictures" is the older look: a narrator over photos, drawn pictures and animated graphics.
+# "" = automatic. A daily channel then makes animation, 3D and 2D in turn; a pasted script or a blog post is
+# animated when it has speaking characters, else it gets pictures.
+VISUALS = {"3d": "3D Cartoon (Free)", "2d": "2D Cartoon (Free)", "pictures": "AI Illustrations (Free)"}
+ANIMATED = ("3d", "2d")
 
 
 def pick_visuals(choice, board):
-    """The studio look (BG_MODE) for one video."""
+    """The studio look (BG_MODE) for one video made from a ready script."""
     if choice in VISUALS:
         return VISUALS[choice]
     return VISUALS["3d"] if (board or {}).get("characters") else VISUALS["pictures"]
+
+
+def look_for_channel(ch, made_before=0):
+    """'3d', '2d' or 'pictures' for the next video of a daily channel."""
+    choice = ch.get("visuals") or ""
+    if choice in VISUALS:
+        return choice
+    return ANIMATED[int(made_before) % 2]
+
+
+def look_key(bg_mode):
+    return next((k for k, v in VISUALS.items() if v == bg_mode), "pictures")
 
 # token cost guesses per agent (used before any real history exists)
 AGENTS = [
@@ -119,6 +145,16 @@ AGENTS = [
      "skill": "Checks facts, kid-safety and flow, then returns an improved script (skipped on lean days)."},
     {"key": "seo", "name": "SEO Writer", "emoji": "🏷️", "tokens": 3000,
      "skill": "Writes the YouTube title, description, tags, hashtags and the thumbnail words."},
+    {"key": "casting", "name": "Casting Director", "emoji": "🧸", "tokens": 0,
+     "skill": "Gives every channel its own cartoon characters once; the same faces and voices return in every episode."},
+    {"key": "animation_writer", "name": "Animation Writer", "emoji": "🎞️", "tokens": 9000,
+     "skill": "Writes the video as cartoon scenes: places, what happens, and lines the characters say to each other."},
+    {"key": "movie_writer", "name": "Movie Writer", "emoji": "🎥", "tokens": 0,
+     "skill": "Writes the daily short film: story idea and outline first, then the full screenplay."},
+    {"key": "script_doctor", "name": "Script Doctor", "emoji": "🩺", "tokens": 0,
+     "skill": "On days with free tokens to spare, a second writer improves the hook, the jokes and the facts."},
+    {"key": "animator", "name": "Animation Director", "emoji": "🎬", "tokens": 12000,
+     "skill": "Plans every shot: who stands where, feelings, gestures, things that appear, the camera; then draws it in 3D or 2D."},
     {"key": "director", "name": "Script Director", "emoji": "🎭", "tokens": 0,
      "skill": "Reads your own script: speaks only the lines, gives every character its own voice, and uses the "
               "scene notes and instructions for the pictures instead of reading them aloud."},
@@ -288,10 +324,19 @@ def looks_like_script(text):
         return False
 
 
+def fit_length(fmt, length):
+    """A film channel always makes films; the film length belongs to film channels only."""
+    if FORMATS.get(fmt, {}).get("movie"):
+        return MOVIE_LENGTH
+    if length not in LENGTHS or length == MOVIE_LENGTH:
+        return "Medium (~3 min)"
+    return length
+
+
 def create_channel(idea, fmt, length, language="English", videos_per_day=1, upload="private",
                    voice="", product_info="", name="", also_short=False):
     fmt = fmt if fmt in FORMATS else "Infographic Explainer"
-    length = length if length in LENGTHS else "Medium (~3 min)"
+    length = fit_length(fmt, length)
     upload = upload if upload in UPLOAD_MODES else "private"
     ch = {"id": str(uuid.uuid4())[:10], "name": (name or "").strip()[:80], "idea": idea.strip()[:2000],
           "format": fmt, "length": length, "language": (language or "English").strip()[:40],
@@ -344,6 +389,14 @@ class BudgetKeeper:
         if b["remaining"] >= int(per * 1.1):
             return "lean", b
         return "wait", b
+
+    @classmethod
+    def rich(cls, config, videos_left=0):
+        """True when today's free tokens allow extra quality work (a second writer) on top of the planned videos."""
+        if not config.get("AUTOPILOT_USE_ALL_TOKENS", True):
+            return False
+        b = cls.status(config)
+        return b["remaining"] >= b["tokens_per_video"] * (max(0, int(videos_left)) + 3) * 1.5
 
 
 class ChannelStrategist:
@@ -486,16 +539,30 @@ The channel's title style (an example only, do not copy it word for word): {bibl
 The title must read naturally and be grammatical for THIS topic, e.g. "Let's Learn Shapes: Circle, Square and Triangle!" rather than "What is Circle, Square and Triangle?".
 {'This is a YouTube Short; add #shorts to the hashtags.' if ch['length'].startswith('Short') else ''}
 Script (start): {script[:1800]}
-Return JSON: {{"title": "max 90 characters, curiosity-driven, no clickbait lies",
-"description": "3 short paragraphs: hook, what the video covers, call to subscribe",
-"tags": ["12-15 search tags"], "hashtags": ["3 hashtags"],
-"thumbnail_text": "2-5 BIG WORDS for the thumbnail"}}"""
+
+Write these five things:
+- title: at most 90 characters, makes people curious, promises nothing the video does not deliver
+- description: 3 short paragraphs (hook, what the video covers, call to subscribe)
+- tags: 12-15 search tags
+- hashtags: 3 hashtags
+- thumbnail_text: 2-5 big words for the thumbnail
+Return JSON with exactly these keys, each filled with the real text for THIS video:
+{{"title": "", "description": "", "tags": [], "hashtags": [], "thumbnail_text": ""}}"""
         r = _chat(config, prompt, "You are a YouTube SEO expert. Answer only with JSON.", as_json=True)
+        if isinstance(r, dict) and _is_instruction_text(r.get("title")):
+            r["title"] = ""                                   # the model copied the instructions instead of writing
+        if isinstance(r, dict) and _is_instruction_text(r.get("thumbnail_text")):
+            r["thumbnail_text"] = ""
+        if isinstance(r, dict) and r.get("title") and _is_instruction_text(r.get("description")):
+            r["description"] = topic.get("hook", "")
         if not isinstance(r, dict) or not r.get("title"):
             r = {"title": topic["topic"][:90], "description": topic.get("hook", ""), "tags": [], "hashtags": [],
                  "thumbnail_text": " ".join(topic["topic"].split()[:4])}
         r["title"] = re.sub(r"\s+", " ", str(r["title"])).strip().strip('"')[:100]
-        tags = [re.sub(r"[<>]", "", str(t)).strip() for t in (r.get("tags") or []) if str(t).strip()]
+        if not str(r.get("thumbnail_text") or "").strip():
+            r["thumbnail_text"] = " ".join(str(topic["topic"]).split()[:4])
+        tags = [re.sub(r"[<>]", "", str(t)).strip() for t in (r.get("tags") or []) if str(t).strip()
+                and not _is_instruction_text(t)]
         total, kept = 0, []
         for t in tags:  # YouTube allows about 500 characters of tags
             if total + len(t) + 1 > 450:
@@ -505,6 +572,17 @@ Return JSON: {{"title": "max 90 characters, curiosity-driven, no clickbait lies"
         r["tags"] = kept
         r["hashtags"] = ["#" + str(h).lstrip("#").replace(" ", "") for h in (r.get("hashtags") or [])][:5]
         return r
+
+
+_INSTRUCTION_WORDS = re.compile(
+    r"max(?:imum)?\s+\d+\s+char|\bcharacters?\b.*\b(?:curiosity|clickbait)|curiosity[- ]driven|no clickbait|clickbait lies|"
+    r"\d+\s*-\s*\d+\s+(?:big words|search tags)|short paragraphs|^\s*\.\.\.\s*$|for the thumbnail|\bhashtags?\s*$", re.I)
+
+
+def _is_instruction_text(value):
+    """True when an AI answer is our own instruction given back ('Max 90 characters, curiosity-driven...')."""
+    text = str(value or "").strip()
+    return bool(text) and bool(_INSTRUCTION_WORDS.search(text))
 
 
 def clean_script(text):
@@ -586,8 +664,97 @@ def _client_ids(config):
     return cid, secret
 
 
+YT_STATE_FILE = DATA_DIR / "youtube_state.json"
+_yt_lock = threading.RLock()
+SIGN_IN_EXPIRED = ("The YouTube sign-in has expired (Google ended it). Open YouTube Autopilot and press "
+                   "'Reconnect YouTube'. Videos that are waiting are uploaded automatically afterwards.")
+
+
+class YouTubeAuthError(RuntimeError):
+    """The saved Google sign-in no longer works: only signing in again fixes it."""
+
+
+class YouTubeLimitError(RuntimeError):
+    """YouTube refuses more uploads for now (the channel's daily limit, or the app's daily allowance)."""
+
+    def __init__(self, message, wait_seconds=3 * 3600):
+        super().__init__(message)
+        self.wait_seconds = wait_seconds
+
+
+def youtube_state():
+    with _yt_lock:
+        try:
+            with open(YT_STATE_FILE, "r", encoding="utf-8") as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            state = {}
+    state = state if isinstance(state, dict) else {}
+    state.setdefault("expired", {})
+    state.setdefault("paused_until", 0)
+    state.setdefault("pause_reason", "")
+    state.setdefault("last_upload_at", 0)
+    state.setdefault("uploads", [])
+    return state
+
+
+def _yt_update(**fields):
+    with _yt_lock:
+        state = youtube_state()
+        state.update(fields)
+        state["uploads"] = [t for t in state.get("uploads", []) if _now() - t < 2 * 86400][-200:]
+        tmp = str(YT_STATE_FILE) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=1)
+        os.replace(tmp, YT_STATE_FILE)
+        return state
+
+
+def youtube_sign_in_problem(platform="youtube"):
+    """'' when the saved sign-in is believed to work, else the text to show."""
+    return SIGN_IN_EXPIRED if youtube_state()["expired"].get(platform) else ""
+
+
+def _mark_sign_in(platform, broken, reason=""):
+    with _yt_lock:
+        expired = dict(youtube_state()["expired"])
+        if broken:
+            if platform not in expired:
+                logging.warning(f"[Autopilot] YouTube sign-in '{platform}' no longer works: {reason[:200]}")
+            expired[platform] = {"at": _now(), "reason": reason[:200]}
+        elif platform in expired:
+            expired.pop(platform)
+        else:
+            return
+        _yt_update(expired=expired)
+
+
+def youtube_reconnected(platform="youtube"):
+    """Called after a successful Google sign-in: forget the old problem and send the waiting videos."""
+    _mark_sign_in(platform, False)
+    _yt_update(paused_until=0, pause_reason="")
+    for e in upload_backlog():
+        if (e.get("upload_state") or "").startswith("waiting"):
+            update_episode(e["id"], upload_state="waiting: in the upload queue")
+    kick_uploads()
+
+
+def _youtube_platform(channel_id=None):
+    """The saved sign-in a channel uses: its own ('youtube:<id>') when it has one, else the main account."""
+    from server.core.database import SessionLocal, OAuthToken
+    with SessionLocal() as db:
+        if channel_id:
+            own = db.query(OAuthToken).filter(OAuthToken.platform == f"youtube:{channel_id}").first()
+            if own and (own.refresh_token or own.access_token):
+                return own.platform
+        main = db.query(OAuthToken).filter(OAuthToken.platform == "youtube").first()
+        return "youtube" if main and (main.refresh_token or main.access_token) else ""
+
+
 def youtube_credentials(channel_id=None):
-    """Credentials for the autopilot channel's own YouTube account, else the studio's main account."""
+    """Credentials for the autopilot channel's own YouTube account, else the studio's main account.
+    None when no account is connected. Raises YouTubeAuthError when Google no longer accepts the sign-in."""
+    from google.auth.exceptions import RefreshError
     from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import Request
     from server.core.database import SessionLocal, OAuthToken
@@ -600,15 +767,91 @@ def youtube_credentials(channel_id=None):
         token = token or db.query(OAuthToken).filter(OAuthToken.platform == "youtube").first()
         if not token or not (token.refresh_token or token.access_token):
             return None
+        platform = token.platform
         creds = Credentials(token=token.access_token, refresh_token=token.refresh_token,
                             token_uri="https://oauth2.googleapis.com/token", client_id=client_id,
                             client_secret=client_secret, expiry=token.expires_at)
-        if (not creds.valid) and creds.refresh_token:
-            creds.refresh(Request())
+        if not creds.valid:
+            if not creds.refresh_token:
+                _mark_sign_in(platform, True, "no refresh token saved")
+                raise YouTubeAuthError(SIGN_IN_EXPIRED)
+            try:
+                creds.refresh(Request())
+            except RefreshError as e:
+                text = str(e)
+                if any(w in text for w in ("invalid_grant", "invalid_client", "unauthorized_client", "deleted_client",
+                                           "revoked", "disabled_client", "access_denied")):
+                    _mark_sign_in(platform, True, text)
+                    raise YouTubeAuthError(SIGN_IN_EXPIRED) from e
+                raise RuntimeError("Google did not renew the YouTube sign-in just now. Please try again in a minute.") from e
+            except Exception as e:  # no internet, Google down
+                raise RuntimeError("Google could not be reached to renew the YouTube sign-in. Please try again in a "
+                                   f"minute. ({str(e)[:120]})") from e
             token.access_token = creds.token
             token.expires_at = creds.expiry
             db.commit()
+        _mark_sign_in(platform, False)
         return creds
+
+
+def youtube_ready(channel_id=None):
+    """(True, '') when an upload can be tried now, else (False, what the user should do)."""
+    try:
+        if not youtube_credentials(channel_id):
+            return False, "YouTube is not connected. Open YouTube Autopilot and press 'Connect YouTube' first."
+    except YouTubeAuthError as e:
+        return False, str(e)
+    except RuntimeError as e:
+        return False, str(e)
+    return True, ""
+
+
+def _next_pacific_midnight():
+    """Seconds until the YouTube API's day starts again (midnight in California), plus ten minutes."""
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.datetime.now(ZoneInfo("America/Los_Angeles"))
+    except Exception:
+        now = datetime.datetime.utcnow() - datetime.timedelta(hours=8)
+    tomorrow = (now + datetime.timedelta(days=1)).replace(hour=0, minute=10, second=0, microsecond=0)
+    return max(900.0, (tomorrow - now).total_seconds())
+
+
+def upload_problem(e):
+    """What went wrong in an upload: (kind, text for the user, seconds to wait before trying again).
+    kind: auth (sign in again) | limit (YouTube's daily upload limit of the channel) | quota (the Google app's
+    daily allowance) | network | other."""
+    text, reason, status = str(e), "", 0
+    try:
+        from googleapiclient.errors import HttpError
+        if isinstance(e, HttpError):
+            status = int(getattr(e.resp, "status", 0) or 0)
+            details = json.loads(e.content.decode("utf-8", "ignore") or "{}").get("error") or {}
+            reason = str(((details.get("errors") or [{}])[0] or {}).get("reason") or "")
+            text = str(details.get("message") or text)
+    except Exception:
+        pass
+    low = text.lower()
+    if isinstance(e, YouTubeAuthError) or status == 401 or reason in ("authError", "invalidCredentials") \
+            or "invalid_grant" in low or "expired or revoked" in low:
+        return "auth", SIGN_IN_EXPIRED, 0
+    if isinstance(e, YouTubeLimitError):
+        return "limit", str(e), e.wait_seconds
+    if reason == "uploadLimitExceeded" or "exceeded the number of videos" in low:
+        return "limit", ("YouTube's upload limit for this channel is reached for now (YouTube allows a new channel only a "
+                         "certain number of uploads in 24 hours). This video is uploaded automatically as soon as "
+                         "YouTube allows it."), 3 * 3600
+    if reason in ("quotaExceeded", "dailyLimitExceeded") or "quota" in low:
+        return "quota", ("Today's upload allowance of your Google app is used up. This video is uploaded automatically "
+                         "after it resets (midnight California time)."), _next_pacific_midnight()
+    if reason in ("rateLimitExceeded", "userRateLimitExceeded"):
+        return "network", "YouTube asked to slow down. The upload is tried again in a few minutes.", 600
+    if reason == "youtubeSignupRequired":
+        return "other", "This Google account has no YouTube channel yet. Create the channel on youtube.com first.", 0
+    if status >= 500 or isinstance(e, (ConnectionError, TimeoutError, OSError)) or any(
+            w in low for w in ("timed out", "timeout", "connection", "unable to find the server", "temporarily", "broken pipe")):
+        return "network", "YouTube could not be reached. The upload is tried again in a few minutes.", 600
+    return "other", text[:300], 0
 
 
 def youtube_upload(channel, video_path, seo, thumbnail_path, made_for_kids, privacy, log):
@@ -616,7 +859,7 @@ def youtube_upload(channel, video_path, seo, thumbnail_path, made_for_kids, priv
     from googleapiclient.http import MediaFileUpload
     creds = youtube_credentials(channel.get("account_channel") or channel["id"])
     if not creds:
-        raise RuntimeError("YouTube is not connected. Open Autopilot and connect a YouTube account first.")
+        raise YouTubeAuthError("YouTube is not connected. Open YouTube Autopilot and press 'Connect YouTube' first.")
     yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
     description = (seo.get("description") or "").strip()
     if seo.get("hashtags"):
@@ -661,48 +904,112 @@ def ensure_bible(config, ch, log=logging.info):
     return bible
 
 
-def _plan_from_topic(config, ch, ep, plan, topic_override, log):
-    """Daily channel: the agent team picks a topic and writes the script."""
+def ensure_cast(config, ch, bible, kids, log=logging.info):
+    """The channel's own cartoon characters: chosen once, then the same in every episode."""
+    cast = ch.get("cast")
+    if isinstance(cast, list) and len(cast) >= 2 and all(isinstance(c, dict) and c.get("name") and c.get("kind") for c in cast):
+        return cast
+    from server.core import animation_writer as aw
+    log("🧸 Casting Director is choosing the channel's cartoon characters...")
+    cast = aw.cast_for_channel(config, ch, bible, kids)
+    update_channel(ch["id"], cast=cast)
+    ch["cast"] = cast
+    log("🧸 Cast: " + "; ".join(f'{c["name"]} ({c["look"]})' for c in cast))
+    return cast
+
+
+def _animated_script(config, ch, bible, topic, research, fmt, length, kids, rich, log):
+    """The video written as cartoon scenes. Returns (storyboard, spoken text), or (None, "") when the writers failed
+    twice; the caller then falls back to one narrator, which the cartoon studio shows as a talking presenter."""
+    from server.core import animation_writer as aw, storyboard
+    words, aspect = length["words"], length["aspect"]
+    story, movie = bool(fmt.get("story")), bool(fmt.get("movie"))
+    for attempt in (1, 2):
+        try:
+            if story:
+                log("🎥 Movie Writer is inventing the story and writing the screenplay..." if movie else
+                    "🎞️ Animation Writer is writing the story as cartoon scenes...", "Writing screenplay" if movie else "Writing script", 0.12)
+                board, _ = aw.write_story(config, ch, bible, topic, words, kids, aspect, movie=movie, log=log)
+                cast = board["characters"]
+            else:
+                cast = ensure_cast(config, ch, bible, kids, log)
+                log("🎞️ Animation Writer is writing the scenes and the characters' lines...", "Writing script", 0.12)
+                board = aw.write_episode(config, ch, bible, topic, research, words, cast, kids, aspect,
+                                         song=ch["format"] == "Kids Song / Nursery Rhyme")
+            long = aw.too_long(board, words)
+            if rich or long:
+                log(f"🩺 Script Doctor is tightening the script ({board.get('spoken_words')} words, wanted about {words})..." if long else
+                    "🩺 Script Doctor is improving the hook, the jokes and the facts (free tokens to spare today)...",
+                    "Polishing script", 0.17)
+                board, issues = aw.polish(config, board, cast, words, kids, "short film" if movie else "video")
+                if issues:
+                    log("Script Doctor fixed: " + "; ".join(issues)[:300])
+            log(f"🎞️ {len(board['scenes'])} scenes, {len(storyboard.flat_lines(board))} lines, about "
+                f"{board.get('estimated_seconds', 0)} seconds. Voices: {', '.join(board.get('speakers') or [])}.")
+            return board, storyboard.spoken_script(board, labels=False)
+        except Exception as e:  # noqa: BLE001 - a bad AI answer must not stop the day's plan
+            log(f"⚠️ The animated script did not work on try {attempt} ({str(e)[:160]}).")
+    return None, ""
+
+
+def _plan_from_topic(config, ch, ep, plan, topic_override, log, look="pictures", rich=False):
+    """Daily channel: the agent team picks a topic and writes the script.
+    look '3d' / '2d': written as cartoon scenes with characters; 'pictures': one narrator over pictures."""
     bible = ensure_bible(config, ch, lambda m: log(m, "Planning channel", 0.04))
+    fmt = FORMATS[ch["format"]]
+    length = LENGTHS[ch["length"]]
+    kids = bool(bible.get("made_for_kids")) or fmt["kids"]
+    animated = look in ANIMATED
     log("🔭 Topic Scout is choosing the next topic...", "Choosing topic", 0.06)
     topic = TopicScout.run(config, ch, bible, required=topic_override)
     update_episode(ep["id"], topic=topic["topic"])
     log(f"Topic: {topic['topic']}")
 
     research = {}
-    if plan == "full":
+    if plan == "full" and not fmt.get("story"):
         log("📚 Researcher is collecting facts...", "Research", 0.09)
         try:
             research = Researcher.run(config, ch, topic)
         except Exception as e:
             log(f"Research skipped ({str(e)[:120]})")
 
-    log("✍️ Script Writer is writing...", "Writing script", 0.12)
-    script = ScriptWriter.run(config, ch, bible, topic, research)
-    if len(script.split()) < 40:
-        raise RuntimeError("The script came back too short.")
-    if plan == "full":
-        log("🧐 Script Editor is checking facts and flow...", "Editing script", 0.16)
-        try:
-            script, review = ScriptEditor.run(config, ch, bible, topic, script)
-            if isinstance(review, dict) and review.get("issues"):
-                log("Editor fixed: " + "; ".join(str(i) for i in review["issues"][:4])[:300])
-        except Exception as e:
-            log(f"Editing skipped ({str(e)[:120]})")
+    board, script = (None, "")
+    if animated:
+        board, script = _animated_script(config, ch, bible, topic, research, fmt, length, kids, rich and plan == "full", log)
+        if not board:
+            log("The video is made with one narrator instead; the cartoon studio shows a talking presenter.")
+    if not board:
+        log("✍️ Script Writer is writing...", "Writing script", 0.12)
+        script = ScriptWriter.run(config, ch, bible, topic, research)
+        if len(script.split()) < 40:
+            raise RuntimeError("The script came back too short.")
+        if plan == "full":
+            log("🧐 Script Editor is checking facts and flow...", "Editing script", 0.16)
+            try:
+                script, review = ScriptEditor.run(config, ch, bible, topic, script)
+                if isinstance(review, dict) and review.get("issues"):
+                    log("Editor fixed: " + "; ".join(str(i) for i in review["issues"][:4])[:300])
+            except Exception as e:
+                log(f"Editing skipped ({str(e)[:120]})")
 
     log("🏷️ SEO Writer is preparing title and tags...", "SEO", 0.19)
-    seo = SEOWriter.run(config, ch, bible, topic, script)
-    fmt = FORMATS[ch["format"]]
-    length = LENGTHS[ch["length"]]
+    film = (board or {}).get("title") if fmt.get("story") else ""
+    seo = SEOWriter.run(config, ch, bible, {**topic, "topic": f'"{film}", an original animated short film' if film else topic["topic"]},
+                        script)
+    if film and fmt.get("movie"):
+        seo["title"] = f"{film} | Animated Short Film"[:100]
+        seo["thumbnail_text"] = film[:40]
     # Only the look goes to the pictures. The channel's mascot is NOT added: a narrated explainer has no
     # storyboard, and a mascot in every picture request made the picture AI draw faces instead of the topic.
     style = bible.get("visual_style") or fmt["style"]
-    return {"topic": topic["topic"], "script": script, "seo": seo, "board": None, "format": ch["format"],
+    return {"topic": (film or topic["topic"]) if fmt.get("story") else topic["topic"], "script": script, "seo": seo,
+            "board": board, "format": ch["format"],
             "aspect": length["aspect"], "seconds_per_picture": length["seconds_per_picture"], "style": style,
-            "made_for_kids": bool(bible.get("made_for_kids")) or fmt["kids"], "script_length": ch["length"],
+            "made_for_kids": kids, "script_length": ch["length"] if ch["length"] != MOVIE_LENGTH else "Long (~6 min)",
             "brief": (f"Channel: {bible.get('channel_name')}. Audience: {bible.get('audience')}. "
                       f"Topic: {topic['topic']}. {topic.get('angle', '')}"),
-            "compact_captions": not fmt.get("cards", True), "remember_topic": True}
+            "compact_captions": animated or not fmt.get("cards", True), "remember_topic": True,
+            "remembered": topic["topic"], "end_sign": "The End" if (board and fmt.get("movie")) else ""}
 
 
 def _plan_from_script(config, ch, ep, source, log):
@@ -869,6 +1176,7 @@ def publish_episode(eid, what="video", log=None):
         if video_is_short:
             fields.update(short_path=video, short_youtube_id=vid, short_youtube_url=url)
         ep = update_episode(eid, log=f"Uploaded: {url}", **fields)
+        _note_upload()
         links["video"] = url
     if what in ("short", "both") and not ep.get("short_youtube_id"):
         short = ep.get("short_path") if ep.get("short_path") and os.path.exists(ep["short_path"]) else make_short(eid, log)
@@ -882,15 +1190,143 @@ def publish_episode(eid, what="video", log=None):
             if short == video:
                 fields.update(youtube_id=sid, youtube_url=url)
             update_episode(eid, log=f"Short uploaded: {url}", **fields)
+            _note_upload()
             links["short"] = url
     return links
 
 
+# --------------------------------------------------------------------------- upload queue
+# Uploads never run inside the video maker. A finished video that should go to YouTube is marked
+# (upload_wanted) and one uploader sends the waiting videos one after another. When YouTube says no for a
+# reason that passes (its daily upload limit, the app's daily allowance, no connection, sign-in expired),
+# the video simply stays in the queue and is sent later, without anyone pressing a button.
 _background = {}
+_uploader = {"thread": None}
+UPLOAD_GAP_MINUTES = 20        # pause between two automatic uploads (uploads you start by hand skip it)
+UPLOAD_TRIES = 3               # for errors that are not about limits or sign-in
+
+
+def _note_upload():
+    state = youtube_state()
+    _yt_update(last_upload_at=_now(), uploads=[*state.get("uploads", []), _now()])
+
+
+def uploads_today():
+    start = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    return sum(1 for t in youtube_state().get("uploads", []) if t >= start)
+
+
+def upload_backlog():
+    """Finished videos waiting to go to YouTube: uploads started by hand first, then the film, then oldest first."""
+    waiting = [e for e in list_episodes(limit=600) if e.get("upload_wanted") and e.get("status") == "done"
+               and e.get("video_path") and os.path.exists(e["video_path"])]
+    return sorted(waiting, key=lambda e: (0 if e.get("upload_by") == "manual" else 1, 0 if e.get("is_movie") else 1,
+                                          e.get("created_at") or 0))
+
+
+def want_upload(eid, what="video", by="auto"):
+    """Put a finished video in the upload queue. what: video | short | both."""
+    ep = get_episode(eid)
+    if not ep:
+        raise RuntimeError("This video no longer exists.")
+    have = ep.get("upload_wanted") or ""
+    if have and have != what:
+        what = "both"
+    update_episode(eid, upload_wanted=what, upload_by="manual" if by == "manual" or ep.get("upload_by") == "manual" else "auto",
+                   upload_tries=0, upload_retry_at=0,
+                   upload_state="working: Uploading to YouTube..." if by == "manual" else "waiting: in the upload queue")
+    kick_uploads()
+
+
+def _next_upload(config=None):
+    """The video to upload now, or None (nothing waiting, paused, sign-in expired, or too soon after the last one)."""
+    config = config or load_config()
+    enabled = bool(config.get("AUTOPILOT_ENABLED", True))
+    state = youtube_state()
+    now = _now()
+    gap = float(config.get("AUTOPILOT_UPLOAD_GAP_MINUTES") or UPLOAD_GAP_MINUTES) * 60
+    for e in upload_backlog():
+        manual = e.get("upload_by") == "manual"
+        if not manual and not enabled:
+            continue
+        if now < float(e.get("upload_retry_at") or 0):
+            continue
+        ch = get_channel(e["channel_id"]) or {}
+        options = (load_source(e["id"]) or {}).get("options") or {}
+        platform = _youtube_platform(options.get("account_channel") or ch.get("id")) or "youtube"
+        if state["expired"].get(platform):
+            if not (e.get("upload_state") or "").startswith("waiting: The YouTube sign-in"):
+                update_episode(e["id"], upload_state="waiting: " + SIGN_IN_EXPIRED)
+            continue
+        if now < float(state.get("paused_until") or 0):
+            if manual and (e.get("upload_state") or "").startswith("working"):
+                update_episode(e["id"], upload_state="waiting: " + (state.get("pause_reason") or "YouTube asked to wait."))
+            continue
+        if not manual and now - float(state.get("last_upload_at") or 0) < gap:
+            continue
+        return e
+    return None
+
+
+def _upload_one(ep):
+    eid, what = ep["id"], ep.get("upload_wanted") or "video"
+    update_episode(eid, upload_state="working: Uploading to YouTube...")
+    try:
+        publish_episode(eid, what)
+        update_episode(eid, upload_wanted="", upload_state="", upload_tries=0, upload_retry_at=0)
+        return True
+    except Exception as e:  # noqa: BLE001 - every failure is sorted into "try later" or "give up"
+        kind, text, wait = upload_problem(e)
+        logging.warning(f"[Autopilot] upload of {eid} did not work ({kind}): {str(e)[:300]}")
+        if kind == "auth":
+            ch = get_channel(ep["channel_id"]) or {}
+            _mark_sign_in(_youtube_platform(ch.get("id")) or "youtube", True, str(e))
+            update_episode(eid, upload_state="waiting: " + text, log="⏸️ " + text)
+        elif kind in ("limit", "quota", "network"):
+            _yt_update(paused_until=_now() + wait, pause_reason=text)
+            update_episode(eid, upload_state="waiting: " + text, log="⏸️ " + text)
+        else:
+            tries = int(ep.get("upload_tries") or 0) + 1
+            if tries >= UPLOAD_TRIES:
+                update_episode(eid, upload_wanted="", upload_tries=tries, upload_state="failed: " + text,
+                               log=f"❌ Upload did not work after {tries} tries: {text}")
+            else:
+                update_episode(eid, upload_tries=tries, upload_retry_at=_now() + 600 * tries,
+                               upload_state=f"waiting: upload try {tries} did not work ({text[:160]}); trying again soon",
+                               log=f"⚠️ Upload try {tries} did not work: {text}")
+        return False
+
+
+def _uploader_loop():
+    while True:
+        ep = _next_upload()
+        if not ep:
+            return
+        _upload_one(ep)
+
+
+def kick_uploads():
+    """Start the uploader when videos are waiting and it is not already running."""
+    with _store_lock:
+        running = _uploader.get("thread")
+        if running and running.is_alive():
+            return
+        if not any(e.get("upload_wanted") for e in list_episodes(limit=600)):
+            return
+        thread = threading.Thread(target=_uploader_loop, daemon=True, name="autopilot-uploader")
+        _uploader["thread"] = thread
+        thread.start()
 
 
 def start_background(eid, action, what="video"):
-    """Run a slow step (making a Short, uploading) in the background; the page shows its progress."""
+    """Run a slow step in the background; the page shows its progress.
+    action 'short' makes the Short of a video; 'upload' puts the video (or its Short) in the upload queue."""
+    if action != "short":
+        ep = get_episode(eid) or {}
+        if (ep.get("upload_state") or "").startswith("working"):
+            raise RuntimeError("This video is already being uploaded or prepared. Please wait.")
+        want_upload(eid, what, by="manual")
+        return
     with _store_lock:
         running = _background.get(eid)
         if running and running.is_alive():
@@ -898,17 +1334,13 @@ def start_background(eid, action, what="video"):
 
         def work():
             try:
-                if action == "short":
-                    make_short(eid)
-                else:
-                    publish_episode(eid, what)
+                make_short(eid)
                 update_episode(eid, upload_state="")
             except Exception as e:
                 logging.exception("[Autopilot] background step failed")
                 update_episode(eid, upload_state="failed: " + str(e)[:300], log=f"❌ {str(e)[:300]}")
 
-        label = "Making the Short..." if action == "short" else "Uploading to YouTube..."
-        update_episode(eid, upload_state="working: " + label)
+        update_episode(eid, upload_state="working: Making the Short...")
         thread = threading.Thread(target=work, daemon=True, name=f"autopilot-{action}-{eid}")
         _background[eid] = thread
         thread.start()
@@ -937,9 +1369,9 @@ def _watch_production(eid, job_id, stop, report=None):
             elif os.path.exists(os.path.join(folder, "background.mp4")):
                 stage = "Joining voice, music and pictures"
             elif drawn:
-                stage = f"Drawing the 3D animation ({drawn * 2.4:.0f} seconds of video ready)"
+                stage = f"Drawing the animation ({drawn * 2.4:.0f} seconds of video ready)"
             elif os.path.exists(os.path.join(folder, "visuals", "cartoon_show.json")):
-                stage = "Building the 3D characters and places"
+                stage = "Building the characters and places"
             elif glob.glob(os.path.join(folder, "*.part.mp4")):
                 stage = "Animating the scenes"
             elif clips:
@@ -1002,19 +1434,24 @@ def run_episode(job_id, channel_id, topic_override=""):
         elif kind == "blog":
             made = _plan_from_blog(config, ch, ep, source, log)
         else:
-            made = _plan_from_topic(config, ch, ep, plan, topic_override, log)
+            # a daily channel: real animation unless the channel asks for pictures (3D and 2D take turns)
+            wanted = look_for_channel(ch, len(ch.get("topics_done") or []))
+            left = plan_progress(config)["left"]
+            made = _plan_from_topic(config, ch, ep, plan, topic_override, log, look=wanted,
+                                    rich=BudgetKeeper.rich(config, left))
+            made["look"] = wanted
         seo, script, board = made["seo"], made["script"], made["board"]
         ch = {**ch, "format": made["format"]}
-        update_episode(eid, title=seo["title"], topic=made["topic"][:200])
+        update_episode(eid, title=seo["title"], topic=made["topic"][:200], is_movie=bool(FORMATS[made["format"]].get("movie")))
 
         # ---- produce with the studio pipeline
         from server.routers.generation import GenerationRequest, run_pipeline_task
         fmt = FORMATS[made["format"]]
         aspect = made["aspect"]
         music = fmt["music"] if ch.get("music", True) else ""
-        look = pick_visuals(ch.get("visuals") or "", board)
-        cartoon = look == VISUALS["3d"]
-        update_episode(eid, visuals="3d" if cartoon else "pictures")
+        look = VISUALS[made["look"]] if made.get("look") in VISUALS else pick_visuals(ch.get("visuals") or "", board)
+        cartoon = look_key(look) in ANIMATED
+        update_episode(eid, visuals=look_key(look))
         req = GenerationRequest(
             topic=seo["title"][:80], description=made["brief"],
             custom_script=made.get("custom_script") or script, start_point="Deep Research",
@@ -1028,8 +1465,8 @@ def run_episode(job_id, channel_id, topic_override=""):
             info_cards=bool(ch.get("info_cards", fmt.get("cards", True))), palette=ch.get("palette") or fmt.get("palette", ""),
             kids_safe=bool(made["made_for_kids"]),
             speech_rate=ch.get("speech_rate") or made.get("speech_rate") or ("-15%" if fmt["kids"] else "+0%"),
-            storyboard=board, compact_captions=bool(made.get("compact_captions")))
-        log("🎬 Producer: voice, 3D animation, music and captions..." if cartoon else
+            storyboard=board, compact_captions=bool(made.get("compact_captions")), end_sign=made.get("end_sign") or "")
+        log(f"🎬 Producer: voices, {look_key(look).upper()} animation, music and captions..." if cartoon else
             "🎬 Producer: voice, illustrations, music and captions...", "Producing video", 0.22)
         watching = threading.Event()
         threading.Thread(target=_watch_production, args=(eid, job_id, watching), daemon=True).start()
@@ -1083,16 +1520,12 @@ def run_episode(job_id, channel_id, topic_override=""):
         upload = ch.get("upload", "private")
         if upload != "off" and not qa["ok"]:
             log("🚫 Not uploaded: the Quality Inspector found a serious problem. Check the video, then use 'Upload now'.")
+            upload = "off"
         elif upload != "off":
-            update_job(job_id, step="Uploading to YouTube", progress=0.97)
-            update_episode(eid, stage="Uploading to YouTube")
-            try:
-                publish_episode(eid, "both" if want_short else "video", lambda m: update_episode(eid, log=m))
-            except Exception as e:  # the video is finished and saved: an upload problem must not lose it
-                logging.exception("[Autopilot] upload failed")
-                update_episode(eid, upload_state="failed: " + str(e)[:300])
-                log(f"⚠️ Upload did not work ({str(e)[:200]}). The video is saved; press 'Upload now' to try again.")
-                upload = "off"
+            want_upload(eid, "both" if want_short else "video", by="auto")
+            problem = youtube_sign_in_problem(_youtube_platform(ch.get("account_channel") or ch.get("id")) or "youtube")
+            log("⏸️ " + problem if problem else
+                f"🚀 Publisher: the video is in the upload queue and goes to YouTube as {upload}.")
         else:
             log("Upload is off for this video; it is saved in All Videos. You can upload it later with one click.")
 
@@ -1101,12 +1534,12 @@ def run_episode(job_id, channel_id, topic_override=""):
                 data = _load()
                 for c in data["channels"]:
                     if c["id"] == channel_id:
-                        c.setdefault("topics_done", []).append(made["topic"])
+                        c.setdefault("topics_done", []).append(made.get("remembered") or made["topic"])
                         c["topics_done"] = c["topics_done"][-300:]
                         c["last_video_at"] = _now()
                 _save(data)
         status = "done"
-        update_job(job_id, status="completed", step="Done" + (" and uploaded" if upload != "off" else ""), progress=1.0)
+        update_job(job_id, status="completed", step="Done" + (", waiting for upload" if upload != "off" else ""), progress=1.0)
         return status
     except Exception as e:
         update_episode(eid, status="failed", error=str(e)[:500], log=f"❌ {str(e)[:300]}", stage="Failed")
@@ -1120,10 +1553,154 @@ def run_episode(job_id, channel_id, topic_override=""):
 
 
 # --------------------------------------------------------------------------- scheduler
+def _day_start():
+    return datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+
+
 def _episodes_today(channel_id):
-    start = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    start = _day_start()
     return [e for e in list_episodes(channel_id, 100, include_deleted=True)
             if e["created_at"] >= start and e["status"] != "failed"]
+
+
+# ---- the daily plan: N videos + M short films every day, then more while free tokens are left
+def daily_plan(config):
+    def number(key, low, high):
+        try:
+            return max(low, min(high, int(config.get(key) or 0)))
+        except (TypeError, ValueError):
+            return low
+    return {"videos": number("AUTOPILOT_DAILY_VIDEOS", 0, 40), "movies": number("AUTOPILOT_DAILY_MOVIES", 0, 3),
+            "use_all": bool(config.get("AUTOPILOT_USE_ALL_TOKENS", True)),
+            "max": number("AUTOPILOT_MAX_VIDEOS_PER_DAY", 0, 60) or 24}
+
+
+def is_plan_channel(ch):
+    """Channels the daily plan makes videos for (not the holders of single script / blog videos)."""
+    return bool(ch.get("active")) and not isinstance(ch.get("one_off"), str) and ch.get("format") in FORMATS \
+        and float(ch.get("videos_per_day") or 0) > 0
+
+
+def is_movie_channel(ch):
+    return bool(FORMATS.get(ch.get("format"), {}).get("movie"))
+
+
+_plan_note = {"text": "", "at": 0.0}
+
+
+def _note(text):
+    if _plan_note["text"] != text:
+        logging.info(f"[Autopilot] {text}")
+    _plan_note.update(text=text, at=_now())
+
+
+def plan_progress(config=None):
+    """Today's work against the daily plan (shown on the Autopilot page)."""
+    config = config or load_config()
+    plan = daily_plan(config)
+    channels = [c for c in list_channels() if is_plan_channel(c)]
+    movie_ids = {c["id"] for c in channels if is_movie_channel(c)}
+    regular_ids = {c["id"] for c in channels} - movie_ids
+    start = _day_start()
+    today = [e for e in list_episodes(limit=600, include_deleted=True)
+             if e["created_at"] >= start and e["channel_id"] in (movie_ids | regular_ids)]
+    ok = [e for e in today if e["status"] != "failed"]
+    auto = [e for e in ok if e.get("trigger") != "manual"]        # videos started by hand come on top of the plan
+    videos = [e for e in auto if e["channel_id"] in regular_ids]
+    movies = [e for e in auto if e["channel_id"] in movie_ids]
+    return {"plan": plan, "active": plan["videos"] > 0 or plan["movies"] > 0, "manual": len(ok) - len(auto),
+            "videos_made": len(videos), "videos_done": sum(1 for e in videos if e["status"] == "done"),
+            "movies_made": len(movies), "movies_done": sum(1 for e in movies if e["status"] == "done"),
+            "extra": max(0, len(videos) - plan["videos"]),
+            "failed": sum(1 for e in today if e["status"] == "failed"),
+            "left": max(0, plan["videos"] - len(videos)) + max(0, plan["movies"] - len(movies)),
+            "uploaded_today": uploads_today(), "waiting_upload": len(upload_backlog()),
+            "regular_channels": len(regular_ids), "movie_channels": len(movie_ids),
+            "note": _plan_note["text"]}
+
+
+def _failure_wait(today, now):
+    """Seconds to wait when the last scheduled videos all failed (the text AI is down, the disk is full...):
+    10 minutes after two failures in a row, then 20, 40... up to 2 hours, instead of failing all day long."""
+    scheduled = sorted((e for e in today if e.get("trigger") != "manual"), key=lambda e: e["created_at"])
+    streak = 0
+    for e in reversed(scheduled):
+        if e["status"] != "failed":
+            break
+        streak += 1
+    if streak < 2:
+        return 0
+    last = scheduled[-1]
+    since = now - float(last.get("finished_at") or last.get("updated_at") or last["created_at"])
+    return max(0, min(7200, 600 * 2 ** (streak - 2)) - since)
+
+
+def _next_regular(channels, made_today, busy_ids):
+    """The channel that is furthest behind its share of today's videos ('videos per day' is its weight)."""
+    free = [c for c in channels if c["id"] not in busy_ids]
+    if not free:
+        return None
+    count = {c["id"]: sum(1 for e in made_today if e["channel_id"] == c["id"]) for c in free}
+    return min(free, key=lambda c: (count[c["id"]] / max(0.1, float(c.get("videos_per_day") or 1)),
+                                    c.get("last_video_at") or 0, c.get("created_at") or 0))
+
+
+def _plan_tick(config, busy, plan):
+    now = _now()
+    channels = [c for c in list_channels() if is_plan_channel(c)]
+    movie_channels = [c for c in channels if is_movie_channel(c)]
+    regular = [c for c in channels if not is_movie_channel(c)]
+    if not channels:
+        _note("The daily plan is on, but no channel is switched on. Switch on at least one channel.")
+        return
+    ids = {c["id"] for c in channels}
+    movie_ids = {c["id"] for c in movie_channels}
+    start = _day_start()
+    today = [e for e in list_episodes(limit=600, include_deleted=True) if e["created_at"] >= start and e["channel_id"] in ids]
+    wait = _failure_wait(today, now)
+    if wait > 0:
+        _note(f"The last videos failed. The next try is in {int(wait // 60) + 1} minute(s).")
+        return
+    ok = [e for e in today if e["status"] != "failed"]
+    auto = [e for e in ok if e.get("trigger") != "manual"]        # videos started by hand come on top of the plan
+    made_movies = [e for e in auto if e["channel_id"] in movie_ids]
+    made_regular = [e for e in auto if e["channel_id"] not in movie_ids]
+    busy_ids = {e["channel_id"] for e in busy}
+    budget_plan, _ = BudgetKeeper.plan(config)
+    if budget_plan == "wait":
+        _note("Today's free tokens are used up. The plan goes on after midnight.")
+        return
+    pick, trigger = None, "schedule"
+    movie_due = bool(movie_channels) and len(made_movies) < plan["movies"]
+    free_movie = [c for c in movie_channels if c["id"] not in busy_ids]
+    if movie_due and free_movie and (len(made_regular) >= min(2, plan["videos"]) or not regular):
+        pick = min(free_movie, key=lambda c: c.get("last_video_at") or 0)     # the film comes after the first two videos
+    elif regular and len(made_regular) < plan["videos"]:
+        pick = _next_regular(regular, made_regular, busy_ids)
+    elif movie_due and free_movie:
+        pick = min(free_movie, key=lambda c: c.get("last_video_at") or 0)
+    elif plan["use_all"] and regular and len(ok) < plan["max"]:
+        uploading = any((c.get("upload") or "off") != "off" for c in regular)
+        waiting = len(upload_backlog())
+        if budget_plan != "full":
+            _note("Today's plan is complete. The free tokens that are left are not enough for a full extra video.")
+        elif uploading and waiting > 3:
+            _note(f"Today's plan is complete. {waiting} videos are still waiting for YouTube, so no extra video is "
+                  "made until they are uploaded.")
+        else:
+            pick, trigger = _next_regular(regular, made_regular, busy_ids), "extra"
+    else:
+        _note("Today's plan is complete. The next videos are made after midnight.")
+    if not pick:
+        return
+    try:
+        queue_episode(pick["id"], trigger)
+        update_channel(pick["id"], waiting_reason="")
+        what = "an extra video (free tokens are left)" if trigger == "extra" else \
+            "today's short film" if pick["id"] in movie_ids else f"video {len(made_regular) + 1} of {plan['videos']}"
+        _note(f"Making {what}: {pick.get('name') or pick['idea'][:40]}.")
+    except Exception as e:
+        logging.error(f"[Autopilot] could not queue {pick['id']}: {e}")
 
 
 def queue_episode(channel_id, trigger="schedule", topic=""):
@@ -1168,14 +1745,8 @@ def _fix_stale_episodes():
                                error=job.get("error") or "Stopped by a restart or cancel.")
 
 
-def scheduler_tick():
-    config = load_config()
-    if not config.get("AUTOPILOT_ENABLED", True):
-        return
-    _fix_stale_episodes()
-    busy = [e for e in list_episodes(limit=50) if e["status"] in ("queued", "running")]
-    if len(busy) >= int(config.get("AUTOPILOT_MAX_PARALLEL") or 1):
-        return
+def _legacy_tick(config, busy):
+    """No daily plan set: every channel follows its own 'videos per day'."""
     now = _now()
     for ch in sorted(list_channels(), key=lambda c: c.get("next_run", 0)):
         if not ch.get("active") or float(ch.get("videos_per_day") or 0) <= 0 or now < ch.get("next_run", 0):
@@ -1198,6 +1769,25 @@ def scheduler_tick():
             logging.error(f"[Autopilot] could not queue {ch['id']}: {e}")
             update_channel(ch["id"], next_run=now + 900)
         return  # one new episode per tick
+
+
+def scheduler_tick():
+    config = load_config()
+    try:
+        kick_uploads()                                    # waiting uploads go out even while a video is being made
+    except Exception:
+        logging.exception("[Autopilot] could not start the uploader")
+    if not config.get("AUTOPILOT_ENABLED", True):
+        return
+    _fix_stale_episodes()
+    busy = [e for e in list_episodes(limit=50) if e["status"] in ("queued", "running")]
+    if len(busy) >= int(config.get("AUTOPILOT_MAX_PARALLEL") or 1):
+        return
+    plan = daily_plan(config)
+    if plan["videos"] > 0 or plan["movies"] > 0:
+        _plan_tick(config, busy, plan)
+    else:
+        _legacy_tick(config, busy)
 
 
 def _loop():
