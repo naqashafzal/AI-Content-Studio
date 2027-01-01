@@ -39,6 +39,8 @@ MODEL_PRICING_USD_PER_1M: Dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.0-flash": (0.10, 0.40),
+    "gpt-5-mini": (0.25, 2.00),
+    "gpt-5": (1.25, 10.00),
     "gpt-4o": (2.50, 10.00),
     "gpt-4o-mini": (0.15, 0.60),
     "claude-sonnet-5-6": (3.00, 15.00),
@@ -467,7 +469,8 @@ class ModelGateway:
             "openai": OpenAICompatibleProvider(
                 api_key=openai_key,
                 base_url=self.config.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
-                model_name=self.config.get("OPENAI_MODEL", "gpt-4o-mini"),
+                model_name=self.config.get("OPENAI_MODEL", "gpt-5-mini"),
+                provider_label="OpenAI",
             ),
             "ollama": OllamaProvider(base_url=ollama_url, model_name=ollama_model),
         }
@@ -600,6 +603,7 @@ class ModelGateway:
             {"id": "pixabay", "name": "Pixabay Stock", "tier": "free_cloud", "ready": bool(cfg.get("PIXABAY_API_KEY")), "detail": "Free stock B-roll" if cfg.get("PIXABAY_API_KEY") else "Add free Pixabay key"},
             {"id": "tavily", "name": "Tavily Deep Search", "tier": "free_cloud", "ready": bool(cfg.get("TAVILY_API_KEY")), "detail": "1,000 free AI searches/mo" if cfg.get("TAVILY_API_KEY") else "Fallback: Free RSS/Wiki/HN"},
             {"id": "fal", "name": "fal.ai Cinema Hub", "tier": "pro_cloud", "ready": bool(cfg.get("FAL_API_KEY")), "detail": "Wan 3.0 / Seedance / Kling / Flux" if cfg.get("FAL_API_KEY") else "Optional pro video/image key"},
+            {"id": "openai", "name": "OpenAI API", "tier": "pro_cloud", "ready": bool(cfg.get("OPENAI_API_KEY")), "detail": cfg.get("OPENAI_MODEL", "gpt-5-mini") if cfg.get("OPENAI_API_KEY") else "Optional OpenAI key"},
             {"id": "wavespeed", "name": "WaveSpeed AI", "tier": "pro_cloud", "ready": bool(cfg.get("WAVESPEED_API_KEY") or cfg.get("WAVESPEED_AI_KEY")), "detail": "Configured" if (cfg.get("WAVESPEED_API_KEY") or cfg.get("WAVESPEED_AI_KEY")) else "Optional pro key"},
             {"id": "openrouter", "name": "OpenRouter", "tier": "pro_cloud", "ready": bool(cfg.get("OPENROUTER_API_KEY")), "detail": "Configured" if cfg.get("OPENROUTER_API_KEY") else "Optional multi-model router"},
         ]

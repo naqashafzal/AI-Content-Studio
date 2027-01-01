@@ -211,90 +211,25 @@ def generate_captions(audio_file, captions_file, language: str, style_opts: dict
         logging.info(f"Whisper transcribed {len(all_word_timestamps)} words.")
 
         if captions_file:
+            from server.core.caption_engine import build_ass_from_words
             style_opts = style_opts or {}
             is_vertical = bool(style_opts.get("is_vertical", True))
-            play_w = 1080 if is_vertical else 1920
-            play_h = 1920 if is_vertical else 1080
-
-            subs = pysubs2.SSAFile()
-            subs.info["PlayResX"] = play_w
-            subs.info["PlayResY"] = play_h
-            subs.info["WrapStyle"] = 2
-
-            style = pysubs2.SSAStyle(
-                fontname=style_opts.get("fontname", "Montserrat ExtraBold" if os.name != "nt" else "Segoe UI Black"),
-                fontsize=style_opts.get("fontsize", 74 if is_vertical else 62),
-                primarycolor=pysubs2.Color(255, 255, 255, 0),
-                outlinecolor=pysubs2.Color(8, 10, 14, 0),
-                backcolor=pysubs2.Color(0, 0, 0, 160),
-                bold=True,
-                outline=style_opts.get("outline", 6),
-                shadow=style_opts.get("shadow", 3),
-                alignment=style_opts.get("alignment", 2),
-                marginv=style_opts.get("marginv", 360 if is_vertical else 110),
-                marginl=style_opts.get("marginl", 90),
-                marginr=style_opts.get("marginr", 90),
+            aspect_str = "9:16" if is_vertical else "16:9"
+            override = {}
+            if style_opts.get("accent"):
+                override["CAPTION_ACCENT"] = style_opts["accent"]
+            if style_opts.get("fontname"):
+                override["CAPTION_FONT"] = style_opts["fontname"]
+            if style_opts.get("fontsize"):
+                override["CAPTION_FONT_SIZE"] = style_opts["fontsize"]
+            if style_opts.get("theme"):
+                override["CAPTION_THEME"] = style_opts["theme"]
+            build_ass_from_words(
+                all_word_timestamps,
+                captions_file,
+                aspect_ratio=aspect_str,
+                config_override=override,
             )
-            subs.styles["Default"] = style
-
-            # Crisp viral Shorts highlight color (ASS uses BGR hex)
-            accent_map = {
-                "Cyan": "F1FC66",
-                "Gold": "24BFFB",
-                "Emerald": "99D334",
-                "White": "FFFFFF",
-            }
-            accent_bgr = accent_map.get(str(style_opts.get("accent", "Cyan")), "F1FC66")
-            active_color = f"{{\\c&H{accent_bgr}&\\fscx108\\fscy108}}"
-            inactive_color = "{\\c&HFFFFFF&\\fscx100\\fscy100}"
-
-            # Group into punchy 2-3 word chunks (max ~18 chars) so lines never overflow or cover the frame
-            chunks = []
-            current_chunk = []
-            current_chars = 0
-            for idx_w, word in enumerate(all_word_timestamps):
-                raw = word['word'].strip()
-                if not raw:
-                    continue
-                gap = (word['start'] - current_chunk[-1]['end']) if current_chunk else 0.0
-                if current_chunk and (len(current_chunk) >= 3 or current_chars + len(raw) > 18 or gap > 0.45):
-                    chunks.append(current_chunk)
-                    current_chunk = []
-                    current_chars = 0
-                current_chunk.append(word)
-                current_chars += len(raw) + 1
-            if current_chunk:
-                chunks.append(current_chunk)
-
-            for c_idx, chunk in enumerate(chunks):
-                next_chunk_start = chunks[c_idx + 1][0]['start'] if c_idx + 1 < len(chunks) else None
-                for i, active_word in enumerate(chunk):
-                    w_start_ms = int(active_word['start'] * 1000)
-                    if i + 1 < len(chunk):
-                        w_end_ms = max(w_start_ms + 80, int(chunk[i + 1]['start'] * 1000))
-                    else:
-                        end_sec = active_word['end'] + 0.18
-                        if next_chunk_start is not None:
-                            end_sec = min(end_sec, next_chunk_start)
-                        w_end_ms = max(w_start_ms + 120, int(end_sec * 1000))
-
-                    line_parts = []
-                    for j, w in enumerate(chunk):
-                        raw_text = w['word'].strip().upper()
-                        if j == i:
-                            line_parts.append(f"{active_color}{raw_text}{{\\r}}")
-                        else:
-                            line_parts.append(f"{inactive_color}{raw_text}{{\\r}}")
-
-                    subs.append(pysubs2.SSAEvent(
-                        start=pysubs2.make_time(ms=w_start_ms),
-                        end=pysubs2.make_time(ms=w_end_ms),
-                        text=" ".join(line_parts),
-                        style="Default"
-                    ))
-
-            subs.save(captions_file)
-            logging.info(f"Captions file saved: {captions_file} ({len(subs)} events, {play_w}x{play_h})")
             
         return all_word_timestamps
     except Exception as e:

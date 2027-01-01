@@ -154,7 +154,7 @@ def check_anthropic(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 def check_openai(cfg: Dict[str, Any]) -> Dict[str, Any]:
     key = os.getenv("OPENAI_API_KEY") or cfg.get("OPENAI_API_KEY", "")
-    configured_model = cfg.get("OPENAI_MODEL", "gpt-4o-mini")
+    configured_model = cfg.get("OPENAI_MODEL", "gpt-5-mini")
     res: Dict[str, Any] = {
         "provider": "OpenAI",
         "docs": OFFICIAL_DOCS["openai"],

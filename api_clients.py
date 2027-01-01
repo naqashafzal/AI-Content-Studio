@@ -237,6 +237,49 @@ class GoogleClient:
             except requests.exceptions.RequestException as e:
                 raise RuntimeError(f"Ollama local generation failed: {e}")
                 
+        elif engine == "OpenAI":
+            api_key = self.config.get("OPENAI_API_KEY", "")
+            if not api_key:
+                raise ValueError("OpenAI API key is missing. Add OPENAI_API_KEY in Settings.")
+            model_id = self.config.get("OPENAI_MODEL", "gpt-5-mini")
+            base_url = self.config.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+            o_payload = {
+                "model": model_id,
+                "messages": [{"role": "user", "content": prompt + ("\n\nRespond ONLY with valid JSON." if as_json else "")}],
+            }
+            if as_json:
+                o_payload["response_format"] = {"type": "json_object"}
+            logging.info(f"Generating text via OpenAI ({model_id})...")
+            or_resp = requests.post(
+                f"{base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json=o_payload,
+                timeout=90,
+            )
+            or_resp.raise_for_status()
+            return or_resp.json()["choices"][0]["message"]["content"]
+        elif engine == "Groq":
+            groq_key = self.config.get("GROQ_API_KEY", "")
+            if not groq_key:
+                raise ValueError("Groq API key is missing. Add GROQ_API_KEY in Settings.")
+            groq_model = self.config.get("GROQ_MODEL", "openai/gpt-oss-120b")
+            if groq_model == "llama-3.3-70b-versatile":
+                groq_model = "openai/gpt-oss-120b"
+            g_payload = {
+                "model": groq_model,
+                "messages": [{"role": "user", "content": prompt + ("\n\nRespond ONLY with valid JSON." if as_json else "")}],
+            }
+            if as_json:
+                g_payload["response_format"] = {"type": "json_object"}
+            logging.info(f"Generating text via Groq ({groq_model})...")
+            gr = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+                json=g_payload,
+                timeout=60,
+            )
+            gr.raise_for_status()
+            return gr.json()["choices"][0]["message"]["content"]
         elif engine == "WaveSpeed AI":
             api_key = self.config.get("WAVESPEED_API_KEY") or self.config.get("WAVESPEED_AI_KEY")
             if not api_key: raise ValueError("WaveSpeed AI key is missing for Text Engine.")
