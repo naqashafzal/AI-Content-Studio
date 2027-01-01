@@ -28,7 +28,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from config import load_config  # noqa: E402
+from config import load_config, default_openai_model, OPENAI_API_BASE_URL  # noqa: E402
 import api_clients  # noqa: E402
 
 
@@ -154,7 +154,7 @@ def check_anthropic(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 def check_openai(cfg: Dict[str, Any]) -> Dict[str, Any]:
     key = os.getenv("OPENAI_API_KEY") or cfg.get("OPENAI_API_KEY", "")
-    configured_model = cfg.get("OPENAI_MODEL", "gpt-4o-mini")
+    configured_model = cfg.get("OPENAI_MODEL", default_openai_model(cfg.get("OPENAI_BASE_URL", OPENAI_API_BASE_URL)))
     res: Dict[str, Any] = {
         "provider": "OpenAI",
         "docs": OFFICIAL_DOCS["openai"],

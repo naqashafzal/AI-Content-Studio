@@ -27,7 +27,7 @@ import threading
 import requests
 from datetime import datetime
 from typing import Dict, Any, Optional, List
-from config import load_config
+from config import load_config, default_openai_model, OPENAI_API_BASE_URL, OPENAI_DEFAULT_MODEL
 from server.core.security import DATA_DIR
 
 
@@ -267,14 +267,20 @@ class AnthropicProvider(BaseModelProvider):
         return "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
 
 
+class _DefaultOpenAIModel:
+    """Distinguish an omitted model from explicitly configured values."""
+
+
 class OpenAICompatibleProvider(BaseModelProvider):
     def __init__(
         self,
         api_key: str,
-        base_url: str = "https://api.openai.com/v1",
-        model_name: str = "gpt-4o-mini",
+        base_url: str = OPENAI_API_BASE_URL,
+        model_name: str | _DefaultOpenAIModel = _DefaultOpenAIModel(),
         provider_label: str = "OpenAI-Compatible",
     ):
+        if isinstance(model_name, _DefaultOpenAIModel):
+            model_name = default_openai_model(base_url)
         super().__init__(provider_label, model_name=model_name)
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
@@ -299,6 +305,12 @@ class OpenAICompatibleProvider(BaseModelProvider):
             "temperature": kwargs.get("temperature", 0.7),
             "max_tokens": kwargs.get("max_tokens", 4096),
         }
+        # Luna at the native endpoint requires the modern completion cap. Disable
+        # hidden reasoning to preserve temperature control and the output budget.
+        # Do not change the shared request contract for compatible providers.
+        if self.base_url == OPENAI_API_BASE_URL and self.model_name == OPENAI_DEFAULT_MODEL:
+            payload["max_completion_tokens"] = payload.pop("max_tokens")
+            payload["reasoning_effort"] = "none"
         if kwargs.get("json_mode") and "openai.com" in self.base_url:
             payload["response_format"] = {"type": "json_object"}
 
@@ -430,6 +442,7 @@ class ModelGateway:
         gemini_key = self.config.get("GEMINI_API_KEY", "")
         groq_key = self.config.get("GROQ_API_KEY", "")
         openai_key = self.config.get("OPENAI_API_KEY", "")
+        openai_base_url = self.config.get("OPENAI_BASE_URL", OPENAI_API_BASE_URL)
         anthropic_key = self.config.get("ANTHROPIC_API_KEY", "")
         openrouter_key = self.config.get("OPENROUTER_API_KEY", "")
         wavespeed_key = self.config.get("WAVESPEED_API_KEY") or self.config.get("WAVESPEED_AI_KEY") or ""
@@ -466,8 +479,8 @@ class ModelGateway:
             ),
             "openai": OpenAICompatibleProvider(
                 api_key=openai_key,
-                base_url=self.config.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
-                model_name=self.config.get("OPENAI_MODEL", "gpt-4o-mini"),
+                base_url=openai_base_url,
+                model_name=self.config.get("OPENAI_MODEL", default_openai_model(openai_base_url)),
             ),
             "ollama": OllamaProvider(base_url=ollama_url, model_name=ollama_model),
         }
