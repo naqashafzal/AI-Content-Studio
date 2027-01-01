@@ -50,15 +50,18 @@ def _run_persisted_task(task_id):
         if not task or task.status != "queued":
             return
         job_id = task.job_id
+        claimed = db.query(QueueTask).filter(QueueTask.id == task_id, QueueTask.status == "queued").update({"status": "running"})
+        if not claimed:
+            return
         job = db.get(DBJob, job_id)
         if not job or job.status == "cancelled":
             task.status = "cancelled"
             db.commit()
             return
-        claimed = db.query(QueueTask).filter(QueueTask.id == task_id, QueueTask.status == "queued").update({"status": "running"})
+        # Claim both rows atomically. A previous render of the same job may
+        # still have a completed MP4 when a queued task survives a restart.
+        job.status = "running"
         db.commit()
-        if not claimed:
-            return
         function, arguments = task.function, json.loads(task.arguments)
     try:
         get_job(job_id)  # Rehydrate cancellation state after a restart.
@@ -111,6 +114,15 @@ def recover_pending_tasks():
     _JOBS.clear()
     recover_interrupted_jobs()
     with SessionLocal() as db:
+        # A renderer can commit the MP4 before its worker acknowledges the task.
+        # "completed" alone is insufficient: auto-approval also stores a JSON plan.
+        exports = db.query(DBJob.id).filter(
+            DBJob.status == "completed", DBJob.result.endswith(".mp4")
+        )
+        db.query(QueueTask).filter(
+            QueueTask.status == "running", QueueTask.job_id.in_(exports)
+        ).update({"status": "completed"}, synchronize_session=False)
+
         interrupted_ids = [task.job_id for task in db.query(QueueTask).filter(QueueTask.status == "running").all()]
         if interrupted_ids:
             db.query(DBJob).filter(DBJob.id.in_(interrupted_ids), DBJob.status != "cancelled").update(
