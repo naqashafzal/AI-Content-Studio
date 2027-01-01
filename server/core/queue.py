@@ -111,6 +111,15 @@ def recover_pending_tasks():
     _JOBS.clear()
     recover_interrupted_jobs()
     with SessionLocal() as db:
+        # A renderer can commit the MP4 before its worker acknowledges the task.
+        # "completed" alone is insufficient: auto-approval also stores a JSON plan.
+        exports = db.query(DBJob.id).filter(
+            DBJob.status == "completed", DBJob.result.endswith(".mp4")
+        )
+        db.query(QueueTask).filter(
+            QueueTask.status == "running", QueueTask.job_id.in_(exports)
+        ).update({"status": "completed"}, synchronize_session=False)
+
         interrupted_ids = [task.job_id for task in db.query(QueueTask).filter(QueueTask.status == "running").all()]
         if interrupted_ids:
             db.query(DBJob).filter(DBJob.id.in_(interrupted_ids), DBJob.status != "cancelled").update(
