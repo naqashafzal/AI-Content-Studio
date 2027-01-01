@@ -1,10 +1,13 @@
+from unittest.mock import patch
+
 import pytest
 import time
 from server.core.queue import (
     create_job, update_job, get_job, stop_job, add_log, 
-    save_stage_checkpoint, recover_interrupted_jobs, list_jobs
+    save_stage_checkpoint, get_stage_checkpoint, recover_interrupted_jobs, list_jobs,
+    retry_interrupted_task,
 )
-from server.core.database import SessionLocal, Job as DBJob
+from server.core.database import SessionLocal, Job as DBJob, QueueTask
 
 def test_job_lifecycle_persistence():
     # 1. Create job
@@ -45,6 +48,40 @@ def test_job_cancellation():
     stop_job(job_id)
     job = get_job(job_id)
     assert job["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("status, progress", [("failed", 1.0), ("interrupted", 0.65)])
+def test_retry_resets_attempt_state_and_keeps_checkpoints(status, progress):
+    job_id = create_job("Retry a render")
+    queued_step = get_job(job_id)["step"]
+    save_stage_checkpoint(job_id, "storyboard", {"scenes": 4})
+    update_job(job_id, status=status, progress=progress, step="Rendering", error="Old error")
+    with SessionLocal() as db:
+        db.add(QueueTask(
+            id=job_id, job_id=job_id, status=status,
+            function="server.routers.director:run_render_plan_task", arguments="{}",
+        ))
+        db.commit()
+
+    with patch("server.core.queue.worker_pool.submit"):
+        retry_interrupted_task(job_id)
+
+    # Leave no pending work for another test's startup recovery.
+    with SessionLocal() as db:
+        db.delete(db.get(QueueTask, job_id))
+        db.commit()
+
+    history = next(j for j in list_jobs() if j["id"] == job_id)
+    for job in (get_job(job_id), history):
+        assert job["status"] == "queued"
+        assert job["error"] is None
+        assert job["progress"] == 0.0
+        assert job["step"] == queued_step
+    assert get_stage_checkpoint(job_id, "storyboard") == {"scenes": 4}
+
+    update_job(job_id, status="completed", progress=1.0, result="video.mp4")
+    assert get_job(job_id)["error"] is None
+
 
 def test_recovery_of_interrupted_jobs():
     # Simulate a crashed job in the database

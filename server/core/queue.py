@@ -15,6 +15,7 @@ from server.core.database import SessionLocal, Job as DBJob, JobLog as DBJobLog,
 
 # In-memory fast cache synchronized with SQLite database
 _JOBS: Dict[str, Dict[str, Any]] = {}
+_QUEUED_STEP = "Waiting in queue..."
 
 current_job_id = contextvars.ContextVar("current_job_id", default=None)
 
@@ -137,6 +138,10 @@ def _retry_interrupted_task(job_id):
         task.status = "queued"
         task_id = task.id
         job.status = "queued"
+        # Reset attempt-specific state without discarding saved work needed by the retry.
+        job.error = None
+        job.progress = 0
+        job.step = _QUEUED_STEP
         db.commit()
     _JOBS.pop(job_id, None)
     worker_pool.submit(_run_persisted_task, task_id)
@@ -234,7 +239,7 @@ def create_job(topic: str, job_type: str = "pipeline", params: Optional[Dict[str
         "job_type": job_type,
         "status": "queued",
         "progress": 0.0,
-        "step": "Waiting in queue...",
+        "step": _QUEUED_STEP,
         "result": None,
         "error": None,
         "logs": [],
@@ -250,7 +255,7 @@ def create_job(topic: str, job_type: str = "pipeline", params: Optional[Dict[str
             job_type=job_type,
             status="queued",
             progress=0,
-            step="Waiting in queue...",
+            step=_QUEUED_STEP,
             params_json=params_str
         )
         db.add(db_job)
