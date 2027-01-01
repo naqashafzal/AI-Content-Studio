@@ -10,6 +10,16 @@ import logging
 
 CONFIG_FILE = os.getenv("STUDIO_CONFIG_FILE", "config.json")
 
+OPENAI_API_BASE_URL = "https://api.openai.com/v1"
+OPENAI_DEFAULT_MODEL = "gpt-6-luna"
+
+
+def default_openai_model(base_url: str = OPENAI_API_BASE_URL, compatible_default: str = "gpt-5-mini") -> str:
+    """Use Luna at the native endpoint, without changing legacy proxy defaults."""
+    if isinstance(base_url, str) and base_url.rstrip("/") == OPENAI_API_BASE_URL:
+        return OPENAI_DEFAULT_MODEL
+    return compatible_default
+
 SENSITIVE_KEYS = {
     "SERPER_API_KEY",
     "GEMINI_API_KEY",
@@ -80,8 +90,8 @@ def load_config(masked: bool = False):
         "ANTHROPIC_API_KEY": "",
         "ANTHROPIC_MODEL": "claude-sonnet-5-6",
         "OPENAI_API_KEY": "",
-        "OPENAI_MODEL": "gpt-5-mini",
-        "OPENAI_BASE_URL": "https://api.openai.com/v1",
+        "OPENAI_MODEL": default_openai_model(config_data.get("OPENAI_BASE_URL", OPENAI_API_BASE_URL)),
+        "OPENAI_BASE_URL": OPENAI_API_BASE_URL,
         "TAVILY_API_KEY": "",
         "PEXELS_API_KEY": "",
         "FAL_API_KEY": "",

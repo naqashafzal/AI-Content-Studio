@@ -17,6 +17,7 @@ import re
 import google.generativeai as genai
 from google.generativeai.types import HarmCategory, HarmBlockThreshold
 from google.api_core import exceptions as google_exceptions
+from config import default_openai_model, OPENAI_API_BASE_URL, OPENAI_DEFAULT_MODEL
 
 # Safely import Google Cloud libraries for Vertex AI
 try:
@@ -241,12 +242,14 @@ class GoogleClient:
             api_key = self.config.get("OPENAI_API_KEY", "")
             if not api_key:
                 raise ValueError("OpenAI API key is missing. Add OPENAI_API_KEY in Settings.")
-            model_id = self.config.get("OPENAI_MODEL", "gpt-5-mini")
-            base_url = self.config.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+            base_url = self.config.get("OPENAI_BASE_URL", OPENAI_API_BASE_URL).rstrip("/")
+            model_id = self.config.get("OPENAI_MODEL", default_openai_model(base_url))
             o_payload = {
                 "model": model_id,
                 "messages": [{"role": "user", "content": prompt + ("\n\nRespond ONLY with valid JSON." if as_json else "")}],
             }
+            if base_url == OPENAI_API_BASE_URL and model_id == OPENAI_DEFAULT_MODEL:
+                o_payload["reasoning_effort"] = "none"
             if as_json:
                 o_payload["response_format"] = {"type": "json_object"}
             logging.info(f"Generating text via OpenAI ({model_id})...")

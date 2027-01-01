@@ -23,6 +23,9 @@ export default function SettingsPage() {
   const { config, updateConfig, saveConfig, status: contextStatus } = useConfig();
   const [healthData, setHealthData] = useState<EngineHealth | null>(null);
   const [testingHealth, setTestingHealth] = useState(false);
+  const openAIBaseUrl = config.OPENAI_BASE_URL ?? "https://api.openai.com/v1";
+  const openAIDefaultModel = typeof openAIBaseUrl === "string" && openAIBaseUrl.replace(/\/+$/, "") === "https://api.openai.com/v1"
+    ? "gpt-6-luna" : "gpt-5-mini";
 
   const runHealthCheck = async () => {
     setTestingHealth(true);
@@ -278,12 +281,12 @@ export default function SettingsPage() {
                 <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">OpenAI Model ID</label>
                 <input 
                   type="text" 
-                  value={String(config.OPENAI_MODEL || "gpt-5-mini")} 
+                  value={String(config.OPENAI_MODEL || openAIDefaultModel)}
                   onChange={e => updateConfig("OPENAI_MODEL", e.target.value)} 
                   className="modern-input" 
-                  placeholder="e.g. gpt-5-mini" 
+                  placeholder={`e.g. ${openAIDefaultModel}`}
                 />
-                <span className="text-[10px] text-zinc-500">Any active OpenAI chat model ID (or OpenAI-compatible model).</span>
+                <span className="text-[10px] text-zinc-500">Any active OpenAI chat model ID (or OpenAI-compatible model). Update saved retired model IDs manually.</span>
               </div>
 
               <div className="space-y-1.5">
