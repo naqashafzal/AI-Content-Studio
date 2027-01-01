@@ -9,6 +9,7 @@ to audio/video generation, captioning, and final processing. It utilizes the
 API client classes and the configuration module to customize its behavior.
 """
 
+import math
 import os
 import re
 import time
@@ -686,7 +687,10 @@ class Pipeline:
                         if cur_words:
                             beats.append({"start": cur_start, "end": max(audio_len, cur_start + 1.5), "text": " ".join(cur_words)})
                     if not beats:
-                        n_b = max(3, int(audio_len / max_beat_sec) + 1)
+                        if audio_len <= 0:
+                            raise ValueError("Cannot generate a storyboard without a positive audio duration.")
+                        # Each beat requests an image, even if the final render cuts it off.
+                        n_b = math.ceil(audio_len / max_beat_sec)
                         for bi in range(n_b):
                             beats.append({"start": bi * max_beat_sec, "end": min(audio_len, (bi + 1) * max_beat_sec), "text": script[:300]})
 
