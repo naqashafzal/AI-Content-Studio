@@ -39,6 +39,8 @@ MODEL_PRICING_USD_PER_1M: Dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.0-flash": (0.10, 0.40),
+    "gpt-5-mini": (0.25, 2.00),
+    "gpt-5": (1.25, 10.00),
     "gpt-4o": (2.50, 10.00),
     "gpt-4o-mini": (0.15, 0.60),
     "claude-sonnet-5-6": (3.00, 15.00),
@@ -280,7 +282,7 @@ class OpenAICompatibleProvider(BaseModelProvider):
         provider_label: str = "OpenAI-Compatible",
     ):
         if isinstance(model_name, _DefaultOpenAIModel):
-            model_name = default_openai_model(base_url)
+            model_name = default_openai_model(base_url, compatible_default="gpt-4o-mini")
         super().__init__(provider_label, model_name=model_name)
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
@@ -305,9 +307,9 @@ class OpenAICompatibleProvider(BaseModelProvider):
             "temperature": kwargs.get("temperature", 0.7),
             "max_tokens": kwargs.get("max_tokens", 4096),
         }
-        # Luna at the native endpoint requires the modern completion cap. Disable
-        # hidden reasoning to preserve temperature control and the output budget.
-        # Do not change the shared request contract for compatible providers.
+        # Native Luna uses the modern completion cap; disable hidden reasoning
+        # to preserve temperature control and the existing output budget.
+        # Keep the request contracts of compatible endpoints and other models.
         if self.base_url == OPENAI_API_BASE_URL and self.model_name == OPENAI_DEFAULT_MODEL:
             payload["max_completion_tokens"] = payload.pop("max_tokens")
             payload["reasoning_effort"] = "none"
@@ -481,6 +483,7 @@ class ModelGateway:
                 api_key=openai_key,
                 base_url=openai_base_url,
                 model_name=self.config.get("OPENAI_MODEL", default_openai_model(openai_base_url)),
+                provider_label="OpenAI",
             ),
             "ollama": OllamaProvider(base_url=ollama_url, model_name=ollama_model),
         }
@@ -613,6 +616,7 @@ class ModelGateway:
             {"id": "pixabay", "name": "Pixabay Stock", "tier": "free_cloud", "ready": bool(cfg.get("PIXABAY_API_KEY")), "detail": "Free stock B-roll" if cfg.get("PIXABAY_API_KEY") else "Add free Pixabay key"},
             {"id": "tavily", "name": "Tavily Deep Search", "tier": "free_cloud", "ready": bool(cfg.get("TAVILY_API_KEY")), "detail": "1,000 free AI searches/mo" if cfg.get("TAVILY_API_KEY") else "Fallback: Free RSS/Wiki/HN"},
             {"id": "fal", "name": "fal.ai Cinema Hub", "tier": "pro_cloud", "ready": bool(cfg.get("FAL_API_KEY")), "detail": "Wan 3.0 / Seedance / Kling / Flux" if cfg.get("FAL_API_KEY") else "Optional pro video/image key"},
+            {"id": "openai", "name": "OpenAI API", "tier": "pro_cloud", "ready": bool(cfg.get("OPENAI_API_KEY")), "detail": cfg.get("OPENAI_MODEL", default_openai_model(cfg.get("OPENAI_BASE_URL", OPENAI_API_BASE_URL))) if cfg.get("OPENAI_API_KEY") else "Optional OpenAI key"},
             {"id": "wavespeed", "name": "WaveSpeed AI", "tier": "pro_cloud", "ready": bool(cfg.get("WAVESPEED_API_KEY") or cfg.get("WAVESPEED_AI_KEY")), "detail": "Configured" if (cfg.get("WAVESPEED_API_KEY") or cfg.get("WAVESPEED_AI_KEY")) else "Optional pro key"},
             {"id": "openrouter", "name": "OpenRouter", "tier": "pro_cloud", "ready": bool(cfg.get("OPENROUTER_API_KEY")), "detail": "Configured" if cfg.get("OPENROUTER_API_KEY") else "Optional multi-model router"},
         ]

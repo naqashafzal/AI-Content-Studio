@@ -14,12 +14,11 @@ OPENAI_API_BASE_URL = "https://api.openai.com/v1"
 OPENAI_DEFAULT_MODEL = "gpt-6-luna"
 
 
-def default_openai_model(base_url: str = OPENAI_API_BASE_URL) -> str:
-    """Use Luna only at the native endpoint; keep compatible proxies' old default."""
+def default_openai_model(base_url: str = OPENAI_API_BASE_URL, compatible_default: str = "gpt-5-mini") -> str:
+    """Use Luna at the native endpoint, without changing legacy proxy defaults."""
     if isinstance(base_url, str) and base_url.rstrip("/") == OPENAI_API_BASE_URL:
         return OPENAI_DEFAULT_MODEL
-    return "gpt-4o-mini"
-
+    return compatible_default
 
 SENSITIVE_KEYS = {
     "SERPER_API_KEY",
@@ -90,6 +89,9 @@ def load_config(masked: bool = False):
         "OPENROUTER_API_KEY": "",
         "ANTHROPIC_API_KEY": "",
         "ANTHROPIC_MODEL": "claude-sonnet-5-6",
+        "OPENAI_API_KEY": "",
+        "OPENAI_MODEL": default_openai_model(config_data.get("OPENAI_BASE_URL", OPENAI_API_BASE_URL)),
+        "OPENAI_BASE_URL": OPENAI_API_BASE_URL,
         "TAVILY_API_KEY": "",
         "PEXELS_API_KEY": "",
         "FAL_API_KEY": "",
@@ -128,10 +130,14 @@ def load_config(masked: bool = False):
         "STORY_ARC": "None",
         "API_DELAY": 2,
         "FACT_CHECK_ENABLED": False,
-        "CAPTION_ENABLED": False,
-        "CAPTION_FONT": "Arial",
-        "CAPTION_FONT_SIZE": 22,
-        "CAPTION_THEME": "default",
+        "CAPTION_ENABLED": True,
+        "CAPTION_FONT": "Segoe UI Black",
+        "CAPTION_FONT_SIZE": 72,
+        "CAPTION_THEME": "Viral Pop",
+        "CAPTION_ACCENT": "Cyan",
+        "CAPTION_POSITION": "Bottom",
+        "CAPTION_WORDS_PER_GROUP": 3,
+        "CAPTION_UPPERCASE": True,
         "GENERATE_METADATA": False,
         "GENERATE_THUMBNAIL": False,
         "GENERATE_TIMED_IMAGES": False,

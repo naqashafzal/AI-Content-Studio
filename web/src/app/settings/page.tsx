@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Save, Key, Cpu, Sparkles, Loader2, CheckCircle, ShieldCheck, Coffee, Heart, Gauge, Activity, CheckCircle2, Circle, ExternalLink } from "lucide-react";
+import { Save, Key, Cpu, Sparkles, Loader2, CheckCircle, ShieldCheck, Coffee, Heart, Gauge, Activity, CheckCircle2, Circle, ExternalLink, Captions } from "lucide-react";
 import { TabSelect } from "@/components/TabSelect";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { useConfig } from "@/context/ConfigContext";
@@ -23,6 +23,9 @@ export default function SettingsPage() {
   const { config, updateConfig, saveConfig, status: contextStatus } = useConfig();
   const [healthData, setHealthData] = useState<EngineHealth | null>(null);
   const [testingHealth, setTestingHealth] = useState(false);
+  const openAIBaseUrl = config.OPENAI_BASE_URL ?? "https://api.openai.com/v1";
+  const openAIDefaultModel = typeof openAIBaseUrl === "string" && openAIBaseUrl.replace(/\/+$/, "") === "https://api.openai.com/v1"
+    ? "gpt-6-luna" : "gpt-5-mini";
 
   const runHealthCheck = async () => {
     setTestingHealth(true);
@@ -152,7 +155,7 @@ export default function SettingsPage() {
                 className="modern-input" 
                 placeholder="AI Studio Key (AIzaSy...)" 
               />
-              <span className="text-[10px] text-zinc-500">Free tier for Gemini 2.5 Flash, Vision, Search Grounding &amp; TTS.</span>
+              <span className="text-[10px] text-zinc-500">Free tier for Gemini Flash Latest, Vision, Search Grounding &amp; TTS.</span>
             </div>
 
             <div className="space-y-1.5">
@@ -167,7 +170,7 @@ export default function SettingsPage() {
                 className="modern-input" 
                 placeholder="Groq Free Key (gsk_...)" 
               />
-              <span className="text-[10px] text-zinc-500">Ultra-fast free Llama 3.3 70B for scripts, clipping &amp; timeline edits.</span>
+              <span className="text-[10px] text-zinc-500">Ultra-fast free openai/gpt-oss-120b &amp; Qwen for scripts, clipping &amp; timeline edits.</span>
             </div>
 
             <div className="space-y-1.5">
@@ -257,6 +260,33 @@ export default function SettingsPage() {
                   placeholder="Optional WaveSpeed token (wsk_...)" 
                 />
                 <span className="text-[10px] text-zinc-500">Enables LTX-Video, Flux-1.1, and ElevenLabs audio models.</span>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider">OpenAI API Key</label>
+                  <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer" className="text-[10px] text-[#66fcf1] hover:underline flex items-center gap-0.5">Get Key <ExternalLink className="h-2.5 w-2.5" /></a>
+                </div>
+                <input 
+                  type="password" 
+                  value={String(config.OPENAI_API_KEY || "")} 
+                  onChange={e => updateConfig("OPENAI_API_KEY", e.target.value)} 
+                  className="modern-input" 
+                  placeholder="Optional OpenAI key (sk-...)" 
+                />
+                <span className="text-[10px] text-zinc-500">Enables OpenAI GPT models across Quick Creator, Director &amp; Intelligence Hub.</span>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">OpenAI Model ID</label>
+                <input 
+                  type="text" 
+                  value={String(config.OPENAI_MODEL || openAIDefaultModel)}
+                  onChange={e => updateConfig("OPENAI_MODEL", e.target.value)} 
+                  className="modern-input" 
+                  placeholder={`e.g. ${openAIDefaultModel}`}
+                />
+                <span className="text-[10px] text-zinc-500">Any active OpenAI chat model ID (or OpenAI-compatible model). Update saved retired model IDs manually.</span>
               </div>
 
               <div className="space-y-1.5">
@@ -370,12 +400,12 @@ export default function SettingsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-2">
               <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">LLM Engine</label>
-              <TabSelect options={["Gemini API", "Groq", "Ollama", "WaveSpeed AI"]} value={String(config.TEXT_ENGINE || "Gemini API")} onChange={v => updateConfig("TEXT_ENGINE", v)} />
+              <TabSelect options={["Gemini API", "Groq", "OpenAI", "Ollama", "WaveSpeed AI"]} value={String(config.TEXT_ENGINE || "Gemini API")} onChange={v => updateConfig("TEXT_ENGINE", v)} />
             </div>
 
             <div className="space-y-2">
               <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Image Engine</label>
-              <TabSelect options={["Gemini API", "WaveSpeed AI"]} value={config.IMAGE_ENGINE || "Gemini API"} onChange={v => updateConfig("IMAGE_ENGINE", v)} />
+              <TabSelect options={["Local GPU (DreamShaper $0)", "Gemini API", "WaveSpeed AI"]} value={config.IMAGE_ENGINE || "Local GPU (DreamShaper $0)"} onChange={v => updateConfig("IMAGE_ENGINE", v)} />
             </div>
 
             <div className="space-y-2">
@@ -411,6 +441,163 @@ export default function SettingsPage() {
               <div className="space-y-1">
                 <label className="block text-[11px] font-semibold text-zinc-400">Audio/Voice Model</label>
                 <input type="text" value={config.WAVESPEED_AUDIO_MODEL || ""} onChange={e => updateConfig("WAVESPEED_AUDIO_MODEL", e.target.value)} className="modern-input" placeholder="elevenlabs/multilingual-v2" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Global Subtitle & Caption Templates Card */}
+        <div className="glass-card p-6 md:p-8 space-y-6 border-[#66fcf1]/20">
+          <div className="flex items-center gap-3 pb-4 border-b border-white/10">
+            <div className="p-2 rounded-xl bg-[#66fcf1]/10 text-[#66fcf1] border border-[#66fcf1]/20">
+              <Captions className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-white tracking-wider uppercase">Global Subtitle &amp; Caption Templates</h2>
+              <p className="text-xs text-zinc-400">Single source of truth — automatically applied across Quick Creator, VideoFX Flow, Director &amp; all Studio exports.</p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Caption Template Preset</label>
+            <TabSelect
+              options={["Viral Pop", "Hormozi Gold", "Netflix Cinema", "Minimal Clean", "Neon Box"]}
+              value={String(config.CAPTION_THEME || "Viral Pop")}
+              onChange={(tpl) => {
+                updateConfig("CAPTION_THEME", tpl);
+                if (tpl === "Hormozi Gold") {
+                  updateConfig("CAPTION_ACCENT", "Gold");
+                  updateConfig("CAPTION_FONT_SIZE", 78);
+                  updateConfig("CAPTION_UPPERCASE", true);
+                } else if (tpl === "Netflix Cinema") {
+                  updateConfig("CAPTION_ACCENT", "White");
+                  updateConfig("CAPTION_FONT_SIZE", 56);
+                  updateConfig("CAPTION_UPPERCASE", false);
+                } else if (tpl === "Minimal Clean") {
+                  updateConfig("CAPTION_ACCENT", "White");
+                  updateConfig("CAPTION_FONT_SIZE", 54);
+                  updateConfig("CAPTION_UPPERCASE", false);
+                } else if (tpl === "Neon Box") {
+                  updateConfig("CAPTION_ACCENT", "Cyan");
+                  updateConfig("CAPTION_FONT_SIZE", 68);
+                  updateConfig("CAPTION_UPPERCASE", true);
+                } else {
+                  updateConfig("CAPTION_ACCENT", "Cyan");
+                  updateConfig("CAPTION_FONT_SIZE", 72);
+                  updateConfig("CAPTION_UPPERCASE", true);
+                }
+              }}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Font Family</label>
+              <select
+                value={String(config.CAPTION_FONT || "Segoe UI Black")}
+                onChange={(e) => updateConfig("CAPTION_FONT", e.target.value)}
+                className="modern-select"
+              >
+                {["Segoe UI Black", "Arial Black", "Impact", "Montserrat", "Georgia", "Calibri", "Consolas"].map((f) => (
+                  <option key={f} value={f} className="bg-[#0b0f17] text-white">{f}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Font Size ({String(config.CAPTION_FONT_SIZE || 72)}px)</label>
+              <input
+                type="number"
+                min={32}
+                max={120}
+                value={Number(config.CAPTION_FONT_SIZE || 72)}
+                onChange={(e) => updateConfig("CAPTION_FONT_SIZE", Number(e.target.value) || 72)}
+                className="modern-input"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Highlight Accent</label>
+              <select
+                value={String(config.CAPTION_ACCENT || "Cyan")}
+                onChange={(e) => updateConfig("CAPTION_ACCENT", e.target.value)}
+                className="modern-select"
+              >
+                {["Cyan", "Gold", "Emerald", "Rose", "White"].map((a) => (
+                  <option key={a} value={a} className="bg-[#0b0f17] text-white">{a}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Position</label>
+              <select
+                value={String(config.CAPTION_POSITION || "Bottom")}
+                onChange={(e) => updateConfig("CAPTION_POSITION", e.target.value)}
+                className="modern-select"
+              >
+                {["Bottom", "Center", "Top"].map((p) => (
+                  <option key={p} value={p} className="bg-[#0b0f17] text-white">{p}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold text-zinc-300 uppercase tracking-wider">Words Per Chunk</label>
+                <select
+                  value={Number(config.CAPTION_WORDS_PER_GROUP || 3)}
+                  onChange={(e) => updateConfig("CAPTION_WORDS_PER_GROUP", Number(e.target.value))}
+                  className="modern-select"
+                >
+                  {[2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n} className="bg-[#0b0f17] text-white">{n} Words</option>
+                  ))}
+                </select>
+              </div>
+              <div className="p-3 rounded-xl bg-black/40 border border-white/10 flex items-center">
+                <ToggleSwitch
+                  checked={config.CAPTION_UPPERCASE !== false}
+                  onChange={(v) => updateConfig("CAPTION_UPPERCASE", v)}
+                  label="ALL CAPS"
+                />
+              </div>
+            </div>
+
+            {/* Live Caption Template Preview */}
+            <div className="rounded-xl bg-[#05070b] border border-white/10 p-4 flex flex-col items-center justify-center min-h-[82px]">
+              <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-500 mb-1.5">
+                Live Template Preview · {String(config.CAPTION_THEME || "Viral Pop")}
+              </span>
+              <div
+                style={{
+                  fontFamily: String(config.CAPTION_FONT || "Segoe UI Black"),
+                  fontSize: `${Math.max(16, Math.min(28, Math.round(Number(config.CAPTION_FONT_SIZE || 72) * 0.32)))}px`,
+                }}
+                className={`font-black tracking-wide text-center px-3 py-1 rounded ${
+                  String(config.CAPTION_THEME) === "Neon Box" ? "bg-black/85 border border-white/15" : ""
+                }`}
+              >
+                <span className="text-white">{config.CAPTION_UPPERCASE !== false ? "CINEMA " : "Cinema "}</span>
+                <span
+                  style={{
+                    color:
+                      config.CAPTION_ACCENT === "Gold"
+                        ? "#fbbf24"
+                        : config.CAPTION_ACCENT === "Emerald"
+                          ? "#34d399"
+                          : config.CAPTION_ACCENT === "Rose"
+                            ? "#fb7185"
+                            : config.CAPTION_ACCENT === "White"
+                              ? "#ffffff"
+                              : "#66fcf1",
+                  }}
+                >
+                  {config.CAPTION_UPPERCASE !== false ? "CAPTIONS " : "Captions "}
+                </span>
+                <span className="text-white">{config.CAPTION_UPPERCASE !== false ? "LIVE" : "Live"}</span>
               </div>
             </div>
           </div>
