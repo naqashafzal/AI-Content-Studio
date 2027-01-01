@@ -188,8 +188,9 @@ def export_manual_bundle(bundle_request: dict):
     raw_video_path = bundle_request.get("video_path", "")
     safe_video_path = validate_media_path(raw_video_path)
         
-    project_dir = os.path.dirname(safe_video_path)
-    metadata_path = os.path.join(project_dir, "publish_metadata.txt")
+    # Several clips can share one project folder. Keep the extension so
+    # two encodes with the same stem also get distinct sidecars.
+    metadata_path = f"{safe_video_path}.publish_metadata.txt"
     
     with open(metadata_path, "w", encoding="utf-8") as f:
         f.write(f"TITLE: {bundle_request.get('title', '')}\n\n")
