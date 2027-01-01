@@ -50,15 +50,18 @@ def _run_persisted_task(task_id):
         if not task or task.status != "queued":
             return
         job_id = task.job_id
+        claimed = db.query(QueueTask).filter(QueueTask.id == task_id, QueueTask.status == "queued").update({"status": "running"})
+        if not claimed:
+            return
         job = db.get(DBJob, job_id)
         if not job or job.status == "cancelled":
             task.status = "cancelled"
             db.commit()
             return
-        claimed = db.query(QueueTask).filter(QueueTask.id == task_id, QueueTask.status == "queued").update({"status": "running"})
+        # Claim both rows atomically. A previous render of the same job may
+        # still have a completed MP4 when a queued task survives a restart.
+        job.status = "running"
         db.commit()
-        if not claimed:
-            return
         function, arguments = task.function, json.loads(task.arguments)
     try:
         get_job(job_id)  # Rehydrate cancellation state after a restart.
