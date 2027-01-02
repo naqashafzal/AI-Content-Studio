@@ -16,34 +16,13 @@ _PIPE = None
 _MODEL_ID = os.getenv("LOCAL_IMAGE_MODEL", "Lykon/dreamshaper-8")
 
 STYLE_PROMPT_SUFFIX = {
-    "Scary Story": (
-        "A24 psychological horror film still, eerie volumetric shadows, dark moody lighting, "
-        "35mm cinema lens, subtle film grain, unsettling atmosphere, hyper-realistic, 8k, no text, no watermark"
-    ),
-    "Horror Story": (
-        "A24 psychological horror film still, eerie volumetric shadows, dark moody lighting, "
-        "35mm cinema lens, subtle film grain, unsettling atmosphere, hyper-realistic, 8k, no text, no watermark"
-    ),
-    "Dark Thriller / Noir": (
-        "neo-noir thriller cinematography, dramatic chiaroscuro lighting, rain-slicked shadows, "
-        "35mm anamorphic lens, photorealistic film still, 8k, no text, no watermark"
-    ),
-    "Motivation / Hustle": (
-        "cinematic golden-hour documentary photography, dramatic rim lighting, intense focus, "
-        "shallow depth of field, ARRI Alexa film still, photorealistic, 8k, no text, no watermark"
-    ),
-    "Tech News Short": (
-        "sleek futuristic editorial tech photography, moody dark studio lighting, crisp bokeh, "
-        "clean metallic and glass reflections, photorealistic 8k, no text, no watermark"
-    ),
-    "Historical Deep Dive": (
-        "epic historical cinema film still, painterly chiaroscuro lighting, rich authentic period detail, "
-        "35mm film grain, photorealistic 8k, no text, no watermark"
-    ),
-    "Product Promo": (
-        "Apple keynote commercial studio photography, minimalist dark luxury lighting, crisp specular highlights, "
-        "macro shallow depth of field, photorealistic 8k, no text, no watermark"
-    ),
+    "Scary Story": "A24 horror film still, eerie dark shadows, 35mm grain, photorealistic, no text",
+    "Horror Story": "A24 horror film still, eerie dark shadows, 35mm grain, photorealistic, no text",
+    "Dark Thriller / Noir": "neo-noir thriller film still, dramatic shadows, 35mm lens, photorealistic, no text",
+    "Motivation / Hustle": "golden-hour documentary film still, dramatic rim light, shallow DOF, photorealistic, no text",
+    "Tech News Short": "sleek dark editorial tech photography, crisp bokeh, photorealistic, no text",
+    "Historical Deep Dive": "epic historical cinema film still, chiaroscuro lighting, 35mm grain, photorealistic, no text",
+    "Product Promo": "minimalist dark studio product photography, sharp rim light, photorealistic, no text",
 }
 
 DEFAULT_NEGATIVE_PROMPT = (
@@ -141,7 +120,7 @@ def generate_local_storyboard_image(
             negative_prompt=DEFAULT_NEGATIVE_PROMPT,
             width=gen_w,
             height=gen_h,
-            num_inference_steps=20,
+            num_inference_steps=14,
             guidance_scale=7.5,
             generator=generator,
         )

@@ -410,13 +410,19 @@ def _apply_video_ai_edit(
 def _plan_sequence_shots(prompt: str, style: str, shot_count: int) -> List[str]:
     if shot_count <= 1:
         return [prompt]
+    arc_hint = (
+        "Shot 1: epic wide establishing, Shot 2: atmospheric world-building, Shot 3: dynamic tracking subject, "
+        "Shot 4: dramatic tension/action, Shot 5: striking macro close-up detail, Shot 6: unforgettable final hero resolve"
+        if shot_count >= 6
+        else "Shot 1: establishing wide, Shot 2: dynamic medium action, Shot 3: dramatic close-up detail"
+    )
     try:
         raw = gateway.generate(
             prompt=(
                 f"Break this cinema concept into exactly {shot_count} visually cohesive, sequential film shots "
-                f"(Shot 1: establishing wide, Shot 2: dynamic medium action, Shot 3: dramatic close-up detail).\n"
+                f"({arc_hint}).\n"
                 f"Concept: {prompt}\nStyle: {style}\n"
-                f'Return ONLY valid JSON: {{"shots": ["shot 1 visual prompt", "shot 2 visual prompt", "shot 3 visual prompt"]}}'
+                f'Return ONLY valid JSON: {{"shots": ["shot 1 visual prompt", ...]}} with exactly {shot_count} items.'
             ),
             task="creative",
             json_mode=True,
@@ -427,11 +433,15 @@ def _plan_sequence_shots(prompt: str, style: str, shot_count: int) -> List[str]:
             return shots[:shot_count]
     except Exception as e:
         logging.debug(f"Sequence shot planner fallback: {e}")
-    return [
-        f"Wide establishing cinema shot: {prompt}",
+    defaults = [
+        f"Epic wide establishing cinema shot: {prompt}",
+        f"Atmospheric aerial sweeping shot: {prompt}",
         f"Dynamic medium tracking shot: {prompt}",
-        f"Dramatic macro close-up detail shot: {prompt}",
-    ][:shot_count]
+        f"High-tension dramatic angle: {prompt}",
+        f"Striking macro close-up detail shot: {prompt}",
+        f"Unforgettable wide hero finale shot: {prompt}",
+    ]
+    return defaults[:shot_count]
 
 
 def _save_clip_meta(job_id: str, output_path: str, req: VideoFXRequest, thumb_path: Optional[str] = None, mode_tag: str = "Text") -> None:
@@ -478,7 +488,7 @@ def run_videofx_task(job_id: str, req: VideoFXRequest):
         aspect_ratio = req.aspect_ratio or "16:9"
         color_grade = req.color_grade or "natural"
         transition = req.transition if req.transition in ALLOWED_TRANSITIONS else "fade"
-        total_dur = max(3.0, min(25.0, float(req.duration or 5)))
+        total_dur = max(3.0, min(45.0, float(req.duration or 5)))
         mode_tag = "Text"
 
         job = _JOBS.get(job_id)
@@ -568,9 +578,10 @@ def run_videofx_task(job_id: str, req: VideoFXRequest):
 
         # MODE 3A: Text -> Local GPU Cinema ($0)
         elif engine == "local_gpu":
-            shot_count = 3 if (req.shot_count or 1) >= 3 else 1
-            mode_tag = "3-Shot" if shot_count > 1 else "Cinema"
-            mode_label = f"{shot_count}-Shot Sequence" if shot_count > 1 else "Single Cinema Shot"
+            req_shots = int(req.shot_count or 1)
+            shot_count = 6 if req_shots >= 6 else (3 if req_shots >= 3 else 1)
+            mode_tag = f"{shot_count}-Shot" if shot_count > 1 else "Cinema"
+            mode_label = f"{shot_count}-Shot Trailer" if shot_count >= 6 else (f"{shot_count}-Shot Sequence" if shot_count > 1 else "Single Cinema Shot")
             update_job(job_id, status="running", step=f"Planning {mode_label}...", progress=0.15)
             manager.broadcast(
                 job_id,
@@ -581,13 +592,18 @@ def run_videofx_task(job_id: str, req: VideoFXRequest):
 
             if shot_count > 1 and req.custom_shots and len([s for s in req.custom_shots if s.strip()]) >= shot_count:
                 shot_prompts = [s.strip() for s in req.custom_shots if s.strip()][:shot_count]
-                manager.broadcast(job_id, {"type": "log", "data": "Using your custom edited 3-shot storyboard prompts."})
+                manager.broadcast(job_id, {"type": "log", "data": f"Using your custom edited {shot_count}-shot storyboard prompts."})
             else:
                 shot_prompts = _plan_sequence_shots(req.prompt, style, shot_count)
 
             style_suffix = STYLE_CINEMA_MAP.get(style, STYLE_CINEMA_MAP["Cinematic"])
-            motions = [req.camera_motion or "push_in", "pan_right", "pull_out"]
-            per_shot_dur = round(total_dur / shot_count, 2) if shot_count == 1 else max(2.8, round(total_dur / shot_count + 0.45, 2))
+            motions = [req.camera_motion or "push_in", "pan_right", "pull_out", "pan_left", "push_in", "pull_out"]
+            xfade_dur = 0.45
+            if shot_count == 1:
+                per_shot_dur = round(total_dur, 2)
+            else:
+                # Account for xfade overlap so final stitched reel hits exact target duration
+                per_shot_dur = max(3.0, round((total_dur + xfade_dur * (shot_count - 1)) / shot_count, 2))
             shot_clips: List[str] = []
             base_seed = int(time.time()) % 100000
 
@@ -634,18 +650,21 @@ def run_videofx_task(job_id: str, req: VideoFXRequest):
 
             if len(shot_clips) > 1:
                 manager.broadcast(job_id, {"type": "log", "data": f"Stitching {len(shot_clips)} shots with '{transition}' cinema transitions..."})
-                xfade_dur = 0.45
-                o1 = max(0.5, per_shot_dur - xfade_dur)
-                o2 = max(1.0, (per_shot_dur * 2) - (xfade_dur * 2))
-                fc = (
-                    f"[0:v][1:v]xfade=transition={transition}:duration={xfade_dur}:offset={o1:.2f}[v01];"
-                    f"[v01][2:v]xfade=transition={transition}:duration={xfade_dur}:offset={o2:.2f}[vout]"
-                )
+                ff_inputs: List[str] = []
+                for sc in shot_clips:
+                    ff_inputs.extend(["-i", sc])
+                # Dynamically chain xfade filters for any number of shots (3, 6, etc.)
+                fc_parts: List[str] = []
+                prev_label = "[0:v]"
+                for i in range(1, len(shot_clips)):
+                    offset = max(0.5, round(i * (per_shot_dur - xfade_dur), 2))
+                    out_label = "[vout]" if i == len(shot_clips) - 1 else f"[v0{i}]"
+                    fc_parts.append(f"{prev_label}[{i}:v]xfade=transition={transition}:duration={xfade_dur}:offset={offset:.2f}{out_label}")
+                    prev_label = out_label
                 subprocess.run(
                     [
-                        "ffmpeg", "-y",
-                        "-i", shot_clips[0], "-i", shot_clips[1], "-i", shot_clips[2],
-                        "-filter_complex", fc, "-map", "[vout]",
+                        "ffmpeg", "-y", *ff_inputs,
+                        "-filter_complex", ";".join(fc_parts), "-map", "[vout]",
                         "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
                         output_path,
                     ],
@@ -834,7 +853,8 @@ def plan_videofx_shots(req: PlanShotsRequest):
     raw_prompt = (req.prompt or "").strip()
     if not raw_prompt:
         raise HTTPException(status_code=400, detail="Prompt cannot be empty.")
-    shots = _plan_sequence_shots(raw_prompt, req.style or "Cinematic", 3)
+    cnt = 6 if (req.shot_count or 3) >= 6 else 3
+    shots = _plan_sequence_shots(raw_prompt, req.style or "Cinematic", cnt)
     return {"shots": shots}
 
 

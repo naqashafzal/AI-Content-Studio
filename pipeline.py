@@ -600,9 +600,9 @@ class Pipeline:
                     is_vertical = str(self.config.get("VIDEO_ASPECT_RATIO", "16:9")).startswith("9:16")
                     target_w, target_h = (1080, 1920) if is_vertical else (1920, 1080)
                     pace_cfg = str(self.config.get("CUT_PACE", "")).lower()
-                    max_beat_sec = 10.0 if ("cinematic" in pace_cfg or "15" in pace_cfg) else (6.0 if ("balanced" in pace_cfg or "9" in pace_cfg) else 4.2)
+                    max_beat_sec = 9.0 if ("cinematic" in pace_cfg or "15" in pace_cfg) else (5.0 if ("balanced" in pace_cfg or "9" in pace_cfg) else 2.7)
 
-                    # Sentence-locked visual beats from Whisper timestamps
+                    # Sentence & clause-locked visual beats from Whisper timestamps (tight Shorts pacing)
                     beats = []
                     if self.word_timestamps_for_images:
                         cur_words = []
@@ -616,11 +616,13 @@ class Pipeline:
                             cur_words.append(txt)
                             w_end = float(w.get("end", cur_start + 1.0))
                             elapsed = w_end - cur_start
-                            if (txt.endswith((".", "!", "?")) and elapsed >= 2.2) or elapsed >= max_beat_sec:
+                            ends_sentence = txt.endswith((".", "!", "?"))
+                            ends_clause = txt.endswith((",", ";", ":")) and elapsed >= 1.5
+                            if (ends_sentence and elapsed >= 1.4) or ends_clause or elapsed >= max_beat_sec:
                                 beats.append({"start": cur_start, "end": w_end, "text": " ".join(cur_words)})
                                 cur_words = []
                         if cur_words:
-                            beats.append({"start": cur_start, "end": max(audio_len, cur_start + 1.5), "text": " ".join(cur_words)})
+                            beats.append({"start": cur_start, "end": max(audio_len, cur_start + 1.2), "text": " ".join(cur_words)})
                     if not beats:
                         if audio_len <= 0:
                             raise ValueError("Cannot generate a storyboard without a positive audio duration.")
@@ -629,16 +631,25 @@ class Pipeline:
                         for bi in range(n_b):
                             beats.append({"start": bi * max_beat_sec, "end": min(audio_len, (bi + 1) * max_beat_sec), "text": script[:300]})
 
+                    # Exact contiguous timeline lock: every cut lands on the exact millisecond the next phrase begins
                     beats[0]["start"] = 0.0
                     for bi in range(len(beats) - 1):
                         beats[bi]["end"] = beats[bi + 1]["start"]
                     beats[-1]["end"] = max(audio_len, beats[-1]["start"] + 0.8)
 
-                    image_engine = self.config.get("IMAGE_ENGINE", "Gemini Image")
+                    image_engine = self.config.get("IMAGE_ENGINE", "Local GPU (DreamShaper $0)")
                     visual_style = self.config.get("VISUAL_STYLE", "Cinematic Documentary")
                     aspect_str = "9:16" if is_vertical else "16:9"
                     grade = "eq=contrast=1.06:saturation=1.08,vignette=PI/5"
-                    logging.info(f"🎨 Generating {len(beats)} custom AI Storyboard Images via {image_engine} ({visual_style})...")
+                    logging.info(f"🎨 Planning & generating {len(beats)} literal AI Storyboard Scenes via {image_engine} ({visual_style})...")
+
+                    # 1 single batched Film-Director prompt call (10x more cohesive + 10x faster + CLIP-safe!)
+                    beat_prompts = self.google_client.generate_image_prompts_batch(
+                        self.config.get("QUICK_PRESET") or self.config.get("CONTENT_STYLE", "Viral Video"),
+                        topic,
+                        [b["text"] for b in beats],
+                        visual_style,
+                    )
 
                     clip_paths = []
                     for beat_idx, beat in enumerate(beats):
@@ -649,12 +660,8 @@ class Pipeline:
                             clip_paths.append(clip_path)
                             continue
 
-                        prompt = self.google_client.generate_image_prompt_for_segment(
-                            self.config.get("CONTENT_STYLE", "Viral Video"),
-                            topic,
-                            beat["text"],
-                            f"{visual_style}, vertical {aspect_str} cinematic frame, ultra-detailed, zero text or watermarks",
-                        )
+                        prompt = beat_prompts[beat_idx] if beat_idx < len(beat_prompts) else f"Cinematic shot of {beat['text']}"
+                        logging.info(f"🎬 Beat {beat_idx+1}/{len(beats)} ({beat['start']:.2f}s–{beat['end']:.2f}s): \"{beat['text'][:45]}\" -> {prompt[:65]}")
                         try:
                             if not os.path.exists(img_path):
                                 if "local" in image_engine.lower() or "dreamshaper" in image_engine.lower():
@@ -693,18 +700,27 @@ class Pipeline:
                                 else:
                                     self.google_client.gemini_nanobanana_image(prompt, img_path)
 
-                            frames = max(24, int(round(beat_dur * 24)))
-                            z_expr = "min(zoom+0.0016,1.12)" if beat_idx % 2 == 0 else "if(lte(on,1),1.10,max(1.00,zoom-0.0014))"
-                            scale_w, scale_h = int(target_w * 1.16), int(target_h * 1.16)
+                            # Frame-accurate 30fps dynamic 4-move cinema camera motion (zero drift!)
+                            frames = max(24, int(round(beat_dur * 30)))
+                            scale_w, scale_h = int(target_w * 1.18), int(target_h * 1.18)
+                            move = beat_idx % 4
+                            if move == 0:  # Punchy push-in
+                                zp = f"zoompan=z='min(zoom+0.0020,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={target_w}x{target_h}:fps=30"
+                            elif move == 1:  # Dynamic pan right
+                                zp = f"zoompan=z='1.13':x='min(iw-iw/zoom,(iw-iw/zoom)*(on/{frames}))':y='ih/2-(ih/zoom/2)':d={frames}:s={target_w}x{target_h}:fps=30"
+                            elif move == 2:  # Smooth pull-out
+                                zp = f"zoompan=z='if(lte(on,1),1.14,max(1.00,zoom-0.0018))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={target_w}x{target_h}:fps=30"
+                            else:  # Dynamic pan left
+                                zp = f"zoompan=z='1.13':x='max(0,(iw-iw/zoom)*(1-on/{frames}))':y='ih/2-(ih/zoom/2)':d={frames}:s={target_w}x{target_h}:fps=30"
                             vf = (
                                 f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
                                 f"crop={scale_w}:{scale_h},"
-                                f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={target_w}x{target_h}:fps=24,"
+                                f"{zp},"
                                 f"{grade}"
                             )
                             subprocess.run([
                                 "ffmpeg", "-y", "-i", img_path,
-                                "-vf", vf, "-t", f"{beat_dur:.3f}", "-r", "30", "-an",
+                                "-vf", vf, "-frames:v", str(frames), "-r", "30", "-an",
                                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p",
                                 clip_path
                             ], check=True, capture_output=True)

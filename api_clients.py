@@ -633,36 +633,40 @@ Write the pure spoken narration script now:
 
     @handle_api_errors
     def generate_image_prompts_batch(self, content_style: str, topic: str, script_segments: list, style_guide: str = "") -> list:
-        logging.info(f"Batch generating {len(script_segments)} image prompts in a single API call...")
-        profile = get_style_profile(content_style)
-        image_style = profile["image"]
-        extra = f" Additional style notes: {style_guide}" if style_guide and style_guide.strip() else ""
-        
+        logging.info(f"Batch generating {len(script_segments)} literal storyboard prompts in a single API call...")
         segments_json = json.dumps(script_segments)
-        
+
         prompt = (
-            f"You are an expert prompt engineer for an AI image generator. "
-            f"I have a video script about '{topic}'. "
-            f"Below is a JSON array of script segments. For EACH segment, generate a concise visual prompt (under 60 words). "
-            f"Visual style MUST match this aesthetic: {image_style}{extra}\n"
-            f"IMPORTANT: If characters are in the scene, explicitly describe dynamic human poses and gestures (e.g., pointing, looking shocked, gesturing with hands). Avoid stiff poses.\n"
-            f"Your output MUST be a valid JSON array of strings, where each string is the image prompt for the corresponding segment.\n"
-            f"Script segments:\n{segments_json}"
+            f"You are a film director creating a literal, frame-by-frame visual storyboard for a '{content_style}' video about '{topic}'.\n"
+            f"Below is a JSON array of {len(script_segments)} spoken narration lines in order.\n"
+            f"For EACH line, write ONE ultra-specific, concrete visual scene description (STRICTLY 12 to 20 words, under 120 characters) "
+            f"that depicts the EXACT physical subject, object, place, or action spoken in that line.\n"
+            f"CRITICAL RULES:\n"
+            f"1. Put the LITERAL main visual subject FIRST (e.g. 'Close-up of glowing RTX graphics card inside open dark PC case', "
+            f"'Stack of crisp hundred-dollar bills burning on dark desk', 'Alarm clock glowing 5:00 AM on bedside table in dark bedroom').\n"
+            f"2. NEVER write generic filler like 'person looking shocked', 'pointing at camera', 'vertical 9:16', '8k', or 'no text'.\n"
+            f"3. Every consecutive shot must show a DIFFERENT camera angle or visual subject matching its exact spoken line.\n"
+            f"4. Return ONLY valid JSON: {{\"prompts\": [\"shot 1\", \"shot 2\", ...]}} with EXACTLY {len(script_segments)} strings.\n\n"
+            f"Spoken lines:\n{segments_json}"
         )
-        
+
         response_text = self._generate_text(prompt, as_json=True)
         try:
-            prompts = json.loads(response_text)
-            if isinstance(prompts, dict) and "prompts" in prompts:
-                prompts = prompts["prompts"]
-            if not isinstance(prompts, list):
-                raise ValueError("Expected a JSON array of strings.")
-            while len(prompts) < len(script_segments):
-                prompts.append(f"A cinematic shot reflecting the topic of {topic}.")
-            return prompts[:len(script_segments)]
+            parsed = json.loads(response_text)
+            if isinstance(parsed, dict):
+                prompts = parsed.get("prompts") or parsed.get("scenes") or next((v for v in parsed.values() if isinstance(v, list)), [])
+            elif isinstance(parsed, list):
+                prompts = parsed
+            else:
+                raise ValueError("Expected JSON object with 'prompts' list.")
+            clean = [str(p).strip().strip('"') for p in prompts if str(p).strip()]
+            while len(clean) < len(script_segments):
+                seg = script_segments[len(clean)]
+                clean.append(f"Cinematic close-up illustrating: {seg[:80]}")
+            return clean[:len(script_segments)]
         except Exception as e:
             logging.error(f"Failed to decode batch JSON prompts: {e}")
-            return [f"A cinematic shot reflecting the topic of {topic}."] * len(script_segments)
+            return [f"Cinematic close-up illustrating: {seg[:80]}" for seg in script_segments]
 
 
     @handle_api_errors

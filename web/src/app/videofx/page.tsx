@@ -140,7 +140,7 @@ export default function VideoFXPage() {
   const [letterbox, setLetterbox] = useState(false);
   const [titleOverlay, setTitleOverlay] = useState("");
   const [duration, setDuration] = useState(5);
-  const [shotCount, setShotCount] = useState<1 | 3>(1);
+  const [shotCount, setShotCount] = useState<1 | 3 | 6>(1);
   const [customShots, setCustomShots] = useState<string[]>([]);
   const [planningShots, setPlanningShots] = useState(false);
   const [addMusic, setAddMusic] = useState(true);
@@ -330,12 +330,12 @@ export default function VideoFXPage() {
       const res = await apiFetch(`${API_BASE_URL}/api/videofx/plan-shots`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, style, shot_count: 3 }),
+        body: JSON.stringify({ prompt, style, shot_count: shotCount >= 6 ? 6 : 3 }),
       });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.shots) && data.shots.length > 0) {
-          setCustomShots(data.shots.slice(0, 3));
+          setCustomShots(data.shots.slice(0, shotCount >= 6 ? 6 : 3));
         }
       }
     } finally {
@@ -379,9 +379,14 @@ export default function VideoFXPage() {
           film_grain: filmGrain,
           letterbox,
           title_overlay: titleOverlay.trim(),
-          duration: inputMode === "text" && shotCount === 3 ? Math.max(duration, 8) : duration,
+          duration:
+            inputMode === "text" && shotCount === 6
+              ? Math.max(duration, 24)
+              : inputMode === "text" && shotCount === 3
+                ? Math.max(duration, 10)
+                : duration,
           shot_count: inputMode === "text" && engine === "local_gpu" ? shotCount : 1,
-          custom_shots: inputMode === "text" && shotCount === 3 && customShots.length === 3 ? customShots : null,
+          custom_shots: inputMode === "text" && shotCount > 1 && customShots.length === shotCount ? customShots : null,
           add_music: addMusic,
           voiceover_text: voiceoverText.trim(),
           voice,
@@ -815,7 +820,7 @@ export default function VideoFXPage() {
                   <div>
                     <label className="block text-[10px] font-bold text-zinc-400 mb-1.5 uppercase tracking-wider">Clip Duration</label>
                     <select value={duration} onChange={(e) => setDuration(Number(e.target.value))} disabled={status === "running"} className="modern-select">
-                      {[4, 5, 8, 10].map((d) => (
+                      {[4, 5, 8, 10, 15, 24, 30].map((d) => (
                         <option key={d} value={d} className="bg-[#0b0f17] text-white">
                           {d} Seconds
                         </option>
@@ -898,12 +903,15 @@ export default function VideoFXPage() {
                       <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1">
                         <Layers className="h-3 w-3 text-[#66fcf1]" /> Shot Mode
                       </label>
-                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#07090e] border border-white/[0.08]">
+                      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#07090e] border border-white/[0.08]">
                         <button
                           type="button"
-                          onClick={() => setShotCount(1)}
+                          onClick={() => {
+                            setShotCount(1);
+                            setCustomShots([]);
+                          }}
                           disabled={status === "running"}
-                          className={`py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                          className={`py-1.5 rounded-lg text-[10.5px] font-bold transition-all ${
                             shotCount === 1 ? "bg-[#66fcf1]/15 text-[#66fcf1] border border-[#66fcf1]/30" : "text-zinc-400 hover:text-white"
                           }`}
                         >
@@ -913,19 +921,34 @@ export default function VideoFXPage() {
                           type="button"
                           onClick={() => {
                             setShotCount(3);
-                            if (duration < 8) setDuration(8);
+                            setCustomShots([]);
+                            if (duration < 10) setDuration(10);
                           }}
                           disabled={status === "running"}
-                          className={`py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                          className={`py-1.5 rounded-lg text-[10.5px] font-bold transition-all ${
                             shotCount === 3 ? "bg-[#66fcf1]/15 text-[#66fcf1] border border-[#66fcf1]/30" : "text-zinc-400 hover:text-white"
                           }`}
                         >
-                          3-Shot Reel
+                          3-Shot
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShotCount(6);
+                            setCustomShots([]);
+                            if (duration < 24) setDuration(24);
+                          }}
+                          disabled={status === "running"}
+                          className={`py-1.5 rounded-lg text-[10.5px] font-bold transition-all ${
+                            shotCount === 6 ? "bg-[#66fcf1]/15 text-[#66fcf1] border border-[#66fcf1]/30" : "text-zinc-400 hover:text-white"
+                          }`}
+                        >
+                          6-Shot
                         </button>
                       </div>
                     </div>
 
-                    {shotCount === 3 && (
+                    {shotCount > 1 && (
                       <div className="space-y-1.5">
                         <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Shot Transition</label>
                         <select value={transition} onChange={(e) => setTransition(e.target.value)} disabled={status === "running"} className="modern-select !py-2">
@@ -939,11 +962,11 @@ export default function VideoFXPage() {
                     )}
                   </div>
 
-                  {shotCount === 3 && (
+                  {shotCount > 1 && (
                     <div className="space-y-2.5 p-3 rounded-xl bg-black/40 border border-white/[0.07]">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-                          <Clapperboard className="h-3.5 w-3.5 text-[#66fcf1]" /> 3-Shot Storyboard
+                          <Clapperboard className="h-3.5 w-3.5 text-[#66fcf1]" /> {shotCount}-Shot Storyboard
                         </span>
                         <button
                           type="button"
@@ -952,15 +975,15 @@ export default function VideoFXPage() {
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#66fcf1]/10 hover:bg-[#66fcf1]/20 border border-[#66fcf1]/25 text-[#66fcf1] text-[10px] font-bold disabled:opacity-40 whitespace-nowrap"
                         >
                           {planningShots ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-                          {planningShots ? "Planning..." : customShots.length ? "Re-Plan Shots" : "Plan 3 Shots"}
+                          {planningShots ? "Planning..." : customShots.length ? "Re-Plan Shots" : `Plan ${shotCount} Shots`}
                         </button>
                       </div>
-                      {customShots.length === 3 ? (
-                        <div className="space-y-2">
+                      {customShots.length === shotCount ? (
+                        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                           {customShots.map((shot, idx) => (
                             <div key={idx} className="space-y-1">
                               <label className="text-[9.5px] font-mono uppercase text-zinc-500">
-                                Shot {idx + 1} · {idx === 0 ? "Establishing Wide" : idx === 1 ? "Medium Action" : "Dramatic Close-Up"}
+                                Shot {idx + 1} / {shotCount}
                               </label>
                               <textarea
                                 rows={2}
@@ -978,7 +1001,7 @@ export default function VideoFXPage() {
                         </div>
                       ) : (
                         <p className="text-[10.5px] text-zinc-500">
-                          Click <strong>Plan 3 Shots</strong> to preview &amp; edit each camera angle before rendering.
+                          Click <strong>Plan {shotCount} Shots</strong> to preview &amp; edit each camera angle before rendering.
                         </p>
                       )}
                     </div>
@@ -1010,8 +1033,8 @@ export default function VideoFXPage() {
                         ? voiceoverText.trim()
                           ? "ANIMATE IMAGE + VOICEOVER"
                           : "ANIMATE IMAGE"
-                        : shotCount === 3 && engine === "local_gpu"
-                          ? "GENERATE 3-SHOT REEL"
+                        : shotCount > 1 && engine === "local_gpu"
+                          ? `GENERATE ${shotCount}-SHOT ${shotCount >= 6 ? "TRAILER" : "REEL"}`
                           : "GENERATE VIDEO"}
                   </>
                 )}
