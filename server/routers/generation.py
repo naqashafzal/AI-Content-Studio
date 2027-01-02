@@ -103,26 +103,6 @@ def run_pipeline_task(job_id: str, req: GenerationRequest):
         overall = min(0.99, (step_index + max(0.0, min(1.0, float(val)))) / max(1, len(pipeline.PIPELINE_STEPS)))
         update_job(job_id, step=f"{step_name} {status_label}".strip(), progress=round(overall, 3))
 
-    import logging
-    class _JobLogHandler(logging.Handler):
-        def __init__(self):
-            super().__init__()
-            self._last_msg = None
-        def emit(self, record):
-            try:
-                if current_job_id.get() == job_id:
-                    msg = self.format(record)
-                    if msg != self._last_msg:
-                        self._last_msg = msg
-                        add_log(job_id, msg)
-            except Exception:
-                pass
-
-    log_handler = _JobLogHandler()
-    log_handler.setFormatter(logging.Formatter("%(message)s"))
-    root_logger = logging.getLogger()
-    root_logger.addHandler(log_handler)
-
     try:
         p = pipeline.Pipeline(config, stop_event, update_progress)
         final_vid = p.run(req.topic, start_point=req.start_point)
@@ -137,8 +117,6 @@ def run_pipeline_task(job_id: str, req: GenerationRequest):
     except Exception as e:
         traceback.print_exc()
         update_job(job_id, status="failed", error=str(e))
-    finally:
-        root_logger.removeHandler(log_handler)
 
 @router.post("/quick")
 def start_quick_generation(req: GenerationRequest):
