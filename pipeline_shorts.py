@@ -59,18 +59,23 @@ def compute_audio_energy_peaks(video_path: str, sample_interval_sec: float = 1.0
 
 def compute_visual_motion_profile(video_path: str, sample_interval_sec: float = 1.0) -> list:
     """Computes visual scene change & motion intensity envelope using OpenCV HSV histogram differences."""
+    cap = None
     try:
         cap = cv2.VideoCapture(video_path)
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-        frame_interval = max(1, int(fps * sample_interval_sec))
+        frame_interval = max(1.0, fps * sample_interval_sec)
         
         scores = []
         prev_hist = None
-        frame_idx = 0
-        
-        while True:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-            ret, frame = cap.read()
+        frame_idx = -1
+        next_frame = 0
+
+        # Decode forward so long GOPs are not decoded again for every sample.
+        while cap.grab():
+            frame_idx += 1
+            if frame_idx < next_frame:
+                continue
+            ret, frame = cap.retrieve()
             if not ret:
                 break
             
@@ -86,9 +91,9 @@ def compute_visual_motion_profile(video_path: str, sample_interval_sec: float = 
                 scores.append(0.0)
                 
             prev_hist = hist
-            frame_idx += frame_interval
-            
-        cap.release()
+            # Round the absolute target to avoid drift at e.g. 30000/1001 fps.
+            next_frame = round(len(scores) * frame_interval)
+
         if not scores:
             return []
         max_s = max(scores) or 1
@@ -96,6 +101,9 @@ def compute_visual_motion_profile(video_path: str, sample_interval_sec: float = 
     except Exception as e:
         logging.warning(f"Visual motion profile note: {e}")
         return []
+    finally:
+        if cap is not None:
+            cap.release()
 
 def get_multimodal_boost(start: float, end: float, audio_profile: list, visual_profile: list, interval: float = 1.0) -> float:
     """Calculates multimodal excitement boost (0 to 15 bonus score) combining audio volume peaks and visual cuts."""
