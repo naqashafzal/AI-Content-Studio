@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import patch
 
 import pytest
@@ -7,7 +8,38 @@ from server.core.queue import (
     save_stage_checkpoint, get_stage_checkpoint, recover_interrupted_jobs, list_jobs,
     retry_interrupted_task,
 )
-from server.core.database import SessionLocal, Job as DBJob, QueueTask
+from server.core.database import SessionLocal, Job as DBJob, JobLog, QueueTask
+
+
+def test_quick_generation_persists_and_broadcasts_each_log_record_once(tmp_path):
+    from server.core import queue
+    from server.routers import generation
+
+    video = tmp_path / "output.mp4"
+    video.touch()
+
+    def run(*args, **kwargs):
+        # Two real warnings with the same text must both survive.
+        logging.warning("Retrying narration")
+        logging.warning("Retrying narration")
+        return str(video)
+
+    with patch.object(queue.worker_pool, "submit") as submit, \
+         patch.object(queue.manager, "broadcast") as broadcast, \
+         patch.object(generation, "load_config", return_value={}), \
+         patch.object(generation.pipeline, "Pipeline") as pipeline:
+        pipeline.return_value.run.side_effect = run
+        job_id = generation.start_quick_generation(generation.GenerationRequest(topic="Offline"))["job_id"]
+        worker, task_id = submit.call_args.args
+        worker(task_id)
+
+    assert get_job(job_id)["status"] == "completed"
+    with SessionLocal() as db:
+        rows = db.query(JobLog).filter_by(job_id=job_id, message="Retrying narration").all()
+        assert [row.level for row in rows] == ["WARNING", "WARNING"]
+    events = [event for (job, event), _ in broadcast.call_args_list
+              if job == job_id and event["type"] == "log" and event["message"] == "Retrying narration"]
+    assert len(events) == 2
 
 def test_job_lifecycle_persistence():
     # 1. Create job
